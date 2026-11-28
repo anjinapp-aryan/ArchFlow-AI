@@ -31,11 +31,16 @@ import type { FailureSpec, SynthesisIssue, SynthesisOptions } from "./synthesize
  *
  * Ordered interactions: when a description answers a call explicitly (`A -> B` and later
  * `B -> A`) or makes the same call twice with different labels, the lines are one request
- * lifecycle in the order written. Each pair of components then gets one connector, and every
- * line becomes one animated step on it (`options.sequence`), e.g.
- *   Spring Boot API -> Redis : GET product:101
- *   Redis -> Spring Boot API : cache miss          (reply on the same connector)
- *   Spring Boot API -> Redis : SET product:101     (second call on the same connector)
+ * lifecycle in the order written. Each direction between two components then gets its own
+ * directed connector, and every line becomes one animated step on the connector that points the
+ * way it travels (`options.sequence`), e.g.
+ *   Spring Boot API -> Redis : GET product:101            (connector Spring Boot API -> Redis)
+ *   Redis -> Spring Boot API : cache miss                 (connector Redis -> Spring Boot API)
+ *   Spring Boot API -> Redis : SET product:101 {v} EX 300 (second call on the first connector)
+ *   Redis -> Spring Boot API : OK                         (the acknowledgement travels back)
+ * A connector that only carries answers to calls is a response connector (`interaction:
+ * "response"`, drawn as a dashed return path). A connector keeps its label only when every step
+ * on it has that label; otherwise each packet names its own step.
  * Descriptions without such lines keep the graph-routing behaviour.
  *
  * Named scenarios: `scenario: Cache hit` starts a named alternative path; the lines after it
@@ -340,8 +345,9 @@ export function parseDescription(text: string): DescriptionResult {
       errors: [{ code: "text.too_many", message: `more than ${LIMITS.maxNodes} components` }],
     };
 
-  // an ordered lifecycle: one connector per pair of components, every line a step on it
+  // an ordered lifecycle: one connector per direction, every line a step on it
   const pairKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
+  const dirKey = (a: string, b: string): string => `${a}>${b}`;
   const sequential =
     (sections && steps.length > 0) ||
     steps.some((s, j) =>
@@ -352,15 +358,43 @@ export function parseDescription(text: string): DescriptionResult {
             (r.from === s.from && r.to === s.to && (r.label ?? "") !== (s.label ?? ""))),
       ),
     );
+  /** Ordered lifecycle: directed connectors that only carry answers to calls. */
+  const replyOnly = new Set<string>();
   if (sequential) {
+    // which steps answer an unanswered call (per scenario section)
+    const replies = new Map<string, boolean[]>();
+    let open = new Map<string, number>();
+    let current: string | undefined;
+    for (const s of steps) {
+      if (s.scenario !== current) {
+        current = s.scenario;
+        open = new Map();
+      }
+      const back = dirKey(s.to, s.from);
+      const reply = s.sync && (open.get(back) ?? 0) > 0;
+      if (reply) open.set(back, open.get(back)! - 1);
+      else if (s.sync) open.set(dirKey(s.from, s.to), (open.get(dirKey(s.from, s.to)) ?? 0) + 1);
+      const k = dirKey(s.from, s.to);
+      replies.set(k, [...(replies.get(k) ?? []), reply]);
+    }
+    for (const [k, r] of replies) if (r.every(Boolean)) replyOnly.add(k);
+    /** Labels written on each directed connector. */
+    const stepLabels = new Map<string, Set<string>>();
+    for (const s of steps) {
+      const k = dirKey(s.from, s.to);
+      stepLabels.set(k, (stepLabels.get(k) ?? new Set<string>()).add(s.label ?? ""));
+    }
     const seen = new Set<string>();
     const kept = rawEdges.filter((e) => {
       if (e.monitoring) return true;
-      const k = pairKey(e.from, e.to);
+      // one connector per direction: an answer never rides backwards on its request's arrow
+      const k = e.direction === "forward" ? dirKey(e.from, e.to) : pairKey(e.from, e.to);
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
     });
+    for (const e of kept)
+      if (!e.monitoring && (stepLabels.get(dirKey(e.from, e.to))?.size ?? 0) > 1) delete e.label;
     rawEdges.splice(0, rawEdges.length, ...kept);
     options.sequence = steps.map((s) => ({
       from: labels.get(s.from)!,
@@ -388,9 +422,11 @@ export function parseDescription(text: string): DescriptionResult {
   const edges: CanonicalEdge[] = rawEdges.map((e, i) => {
     let interaction: CanonicalEdge["interaction"] = e.monitoring
       ? "monitoring"
-      : e.stroke === "solid"
-        ? "sync_request"
-        : "async_message";
+      : e.stroke !== "solid"
+        ? "async_message"
+        : e.direction === "forward" && replyOnly.has(dirKey(e.from, e.to))
+          ? "response"
+          : "sync_request";
     // In an ordered lifecycle the connector carries written steps: a step labelled like a
     // health check (a Kafka "Heartbeat") is still traffic. Health-check components still count.
     const reason = e.monitoring

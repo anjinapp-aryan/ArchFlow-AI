@@ -29,20 +29,26 @@ function animate(text: string): CanonicalDocument {
 }
 const packets = (d: CanonicalDocument): PacketEvent[] =>
   d.scenario!.events.filter((e): e is PacketEvent => e.type === "packet");
-/** "from>to variant/shape label" per packet, in time order. */
+/**
+ * "from>to variant/shape label" per packet, in time order. The label is what the viewer reads:
+ * the packet's own label, or its connector's label when the packet repeats it.
+ */
 const timeline = (d: CanonicalDocument, flowIds?: Set<string>): string[] =>
   packets(d)
     .filter((p) => !flowIds || flowIds.has(p.flowId ?? ""))
-    .map((p) => `${p.from}>${p.to} ${p.variant}/${p.shape ?? "-"} ${p.label ?? ""}`.trim());
+    .map((p) => {
+      const shown = p.label ?? d.diagram.edges.find((e) => e.id === p.edgeId)?.label ?? "";
+      return `${p.from}>${p.to} ${p.variant}/${p.shape ?? "-"} ${shown}`.trim();
+    });
 
 describe("Redis cache-aside lifecycle", () => {
   it("cache miss: every written step animates once, in order, with its own look", () => {
     const d = animate(REDIS_MISS);
     expect(timeline(d)).toEqual([
-      "client>spring-boot-api request/capsule", // label shown by the connector
-      "spring-boot-api>redis request/diamond", // cache GET (connector label)
+      "client>spring-boot-api request/capsule HTTP request",
+      "spring-boot-api>redis request/diamond GET product:101",
       "redis>spring-boot-api response/diamond cache miss",
-      "spring-boot-api>postgresql request/capsule",
+      "spring-boot-api>postgresql request/capsule SELECT product",
       "postgresql>spring-boot-api response/square product data",
       "spring-boot-api>redis request/diamond SET product:101 with TTL 300s",
       "spring-boot-api>client response/dot HTTP 200 response",
@@ -63,8 +69,8 @@ describe("Redis cache-aside lifecycle", () => {
     const d = animate(REDIS_HIT);
     expect(d.diagram.nodes.map((n) => n.label)).toEqual(["Client", "Spring Boot API", "Redis"]);
     expect(timeline(d)).toEqual([
-      "client>spring-boot-api request/capsule",
-      "spring-boot-api>redis request/diamond",
+      "client>spring-boot-api request/capsule HTTP request",
+      "spring-boot-api>redis request/diamond GET product:101",
       "redis>spring-boot-api response/diamond cache hit",
       "spring-boot-api>client response/dot HTTP 200 response",
     ]);
@@ -74,11 +80,9 @@ describe("Redis cache-aside lifecycle", () => {
     const d = animate(REDIS_MISS);
     const set = packets(d).find((x) => x.label === "SET product:101 with TTL 300s")!;
     const edge = d.diagram.edges.find((e) => e.id === set.edgeId)!;
-    expect([edge.from, edge.to, edge.label]).toEqual([
-      "spring-boot-api",
-      "redis",
-      "GET product:101",
-    ]);
+    // GET and SET share the connector, so it carries no label of its own: each packet names its step
+    expect([edge.from, edge.to, edge.label]).toEqual(["spring-boot-api", "redis", undefined]);
+    expect(packets(d).find((x) => x.edgeId === edge.id)!.label).toBe("GET product:101");
     expect([set.from, set.to, set.variant, set.shape]).toEqual([
       "spring-boot-api",
       "redis",
@@ -99,16 +103,25 @@ describe("Redis cache-aside lifecycle", () => {
     }
   });
 
-  it("several events share one connector instead of duplicating it", () => {
+  it("one directed connector per direction, shared by every step travelling that way", () => {
     const d = animate(REDIS_MISS);
-    expect(d.diagram.edges.map((e) => `${e.from}->${e.to}`)).toEqual([
-      "client->spring-boot-api",
-      "spring-boot-api->redis",
-      "spring-boot-api->postgresql",
+    expect(d.diagram.edges.map((e) => `${e.from}->${e.to} ${e.interaction}`)).toEqual([
+      "client->spring-boot-api sync_request",
+      "spring-boot-api->redis sync_request",
+      "redis->spring-boot-api response",
+      "spring-boot-api->postgresql sync_request",
+      "postgresql->spring-boot-api response",
+      "spring-boot-api->client response",
     ]);
     const perEdge = new Map<string, number>();
     for (const x of packets(d)) perEdge.set(x.edgeId!, (perEdge.get(x.edgeId!) ?? 0) + 1);
-    expect(Object.fromEntries(perEdge)).toEqual({ e1: 2, e2: 3, e3: 2 });
+    expect(Object.fromEntries(perEdge)).toEqual({ e1: 1, e2: 2, e3: 1, e4: 1, e5: 1, e6: 1 });
+    // every packet travels the way its connector's arrow points
+    const byId = new Map(d.diagram.edges.map((e) => [e.id, e]));
+    for (const x of packets(d)) {
+      const e = byId.get(x.edgeId!)!;
+      expect([x.from, x.to]).toEqual([e.from, e.to]);
+    }
   });
 
   it("is deterministic", () => {
@@ -118,10 +131,10 @@ describe("Redis cache-aside lifecycle", () => {
   it("an injected failure on a step retries that step, then continues in order", () => {
     const d = animate(`${REDIS_MISS}fail: Spring Boot API -> PostgreSQL timeout retries 1\n`);
     expect(timeline(d)).toEqual([
-      "client>spring-boot-api request/capsule",
-      "spring-boot-api>redis request/diamond",
+      "client>spring-boot-api request/capsule HTTP request",
+      "spring-boot-api>redis request/diamond GET product:101",
       "redis>spring-boot-api response/diamond cache miss",
-      "spring-boot-api>postgresql request/-", // failed attempt (timeout)
+      "spring-boot-api>postgresql request/-", // failed attempt (timeout), unlabelled
       "spring-boot-api>postgresql retry/capsule retry",
       "postgresql>spring-boot-api response/square product data",
       "spring-boot-api>redis request/diamond SET product:101 with TTL 300s",
@@ -218,7 +231,8 @@ Spring Boot API -> Client : HTTP 200
       "Redis",
       "PostgreSQL",
     ]);
-    expect(d.diagram.edges).toHaveLength(3);
+    // request and return path per pair: client, redis and postgresql each have two connectors
+    expect(d.diagram.edges).toHaveLength(6);
     const flows = new Map(d.scenario!.flows.map((f) => [f.label, f.id]));
     const miss = flows.get("Cache miss")!;
     const hit = flows.get("Cache hit")!;
@@ -258,9 +272,9 @@ Kafka -> Order Consumer : records
 Order Service ..> Kafka : OrderCreated
 `);
     expect(timeline(d).map((l) => l.replace(/^\S+ /, ""))).toEqual([
-      "request/capsule",
+      "request/capsule poll orders",
       "response/dot records",
-      "event/envelope",
+      "event/envelope OrderCreated",
     ]);
     expect(packets(d)[1]!.respondsTo).toBe(packets(d)[0]!.id);
   });

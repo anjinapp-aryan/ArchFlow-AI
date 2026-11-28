@@ -1,0 +1,18 @@
+title: Redis Cache with Spring Boot
+request: GET /api/products/101
+
+scenario: Cache miss
+Client -> Spring Boot API : GET /api/products/101
+Spring Boot API -> Redis : GET product:101
+Redis -> Spring Boot API : cache miss (nil)
+Spring Boot API -> PostgreSQL : SELECT product 101 (example table products)
+PostgreSQL -> Spring Boot API : product row
+Spring Boot API -> Redis : SET product:101 {product JSON} EX 300
+Redis -> Spring Boot API : OK
+Spring Boot API -> Client : HTTP 200 product JSON
+
+scenario: Cache hit
+Client -> Spring Boot API : GET /api/products/101
+Spring Boot API -> Redis : GET product:101
+Redis -> Spring Boot API : cache hit {product JSON}
+Spring Boot API -> Client : HTTP 200 product JSON

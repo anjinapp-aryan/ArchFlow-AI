@@ -55,7 +55,11 @@ const sha256 = (...parts: Uint8Array[]): string => {
 
 /** What the page-side bundle exposes (structurally typed; the page cannot import our types). */
 interface PageHost {
-  load(json: string): { ok: true; info: { durationMs: number } } | { ok: false; error: string };
+  load(
+    json: string,
+  ):
+    | { ok: true; info: { durationMs: number; bounds: [number, number, number, number] } }
+    | { ok: false; error: string };
   frame(t: number): { data: Float64Array; strings: Uint8Array };
 }
 
@@ -66,10 +70,14 @@ export interface DisplayListFrame {
   stringBytes: number;
   /** Text content of the frame (for semantic assertions). */
   text: string;
+  /** The display list itself, when requested (`{ raw: true }`); see `displayListItems`. */
+  raw?: { data: Float64Array; strings: Uint8Array };
 }
 export interface DisplayListRun {
   ok: true;
   durationMs: number;
+  /** Content bounds the engine reports (x, y, width, height): what playback and export frame. */
+  bounds: [number, number, number, number];
   frames: DisplayListFrame[];
 }
 export interface EngineLoadFailure {
@@ -83,6 +91,7 @@ export async function renderDisplayLists(
   art: EngineArtifacts,
   engineDocumentJson: string,
   times: number[],
+  options: { raw?: boolean } = {},
 ): Promise<DisplayListRun | EngineLoadFailure> {
   const page = await browser.newPage();
   try {
@@ -118,7 +127,12 @@ export async function renderDisplayLists(
             strings: b64(f.strings),
           };
         });
-        return { ok: true as const, durationMs: r.info.durationMs as number, frames };
+        return {
+          ok: true as const,
+          durationMs: r.info.durationMs as number,
+          bounds: r.info.bounds,
+          frames,
+        };
       },
       engineDocumentJson,
       times,
@@ -127,6 +141,7 @@ export async function renderDisplayLists(
     return {
       ok: true,
       durationMs: raw.durationMs,
+      bounds: raw.bounds,
       frames: raw.frames.map((f) => {
         const data = Buffer.from(f.data, "base64");
         const strings = Buffer.from(f.strings, "base64");
@@ -136,6 +151,16 @@ export async function renderDisplayLists(
           doubles: data.length / 8,
           stringBytes: strings.length,
           text: strings.toString("utf8"),
+          ...(options.raw
+            ? {
+                raw: {
+                  data: new Float64Array(
+                    data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength),
+                  ),
+                  strings: new Uint8Array(strings),
+                },
+              }
+            : {}),
         };
       }),
     };

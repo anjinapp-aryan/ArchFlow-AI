@@ -55,19 +55,28 @@ Component kinds are inferred from names: user, client, gateway, load balancer, q
 
 ### Ordered request lifecycles
 
-When a description answers a call explicitly (`A -> B`, and later `B -> A`, both plain `->`) or makes the same call twice with different labels, its lines are one request lifecycle in the order written (`options.sequence`). The diagram then gets one connector per pair of components, and every line becomes exactly one packet on it, in order. Nothing is added: there are no automatic `ok` responses and no extra hops.
+When a description answers a call explicitly (`A -> B`, and later `B -> A`, both plain `->`) or makes the same call twice with different labels, its lines are one request lifecycle in the order written (`options.sequence`). The diagram then gets one directed connector per direction between two components, and every line becomes exactly one packet on the connector that points the way it travels, in order. An answer never rides backwards on its request's arrow: `Redis -> Spring Boot API : OK` travels on its own `Redis -> Spring Boot API` connector. Nothing is added: there are no automatic `ok` responses and no extra hops.
 
 ```
 Client -> Spring Boot API : HTTP request
 Spring Boot API -> Redis : GET product:101
-Redis -> Spring Boot API : cache miss               reply on the same connector (respondsTo the GET)
+Redis -> Spring Boot API : cache miss               reply on the return connector (respondsTo the GET)
 Spring Boot API -> PostgreSQL : SELECT product
 PostgreSQL -> Spring Boot API : product data        database result
-Spring Boot API -> Redis : SET product:101 with TTL 300s   second call on the Redis connector
+Spring Boot API -> Redis : SET product:101 {product JSON} EX 300   second call on the Redis connector
+Redis -> Spring Boot API : OK                       the write's acknowledgement, on the return connector
 Spring Boot API -> Client : HTTP 200 response       answers the first request
 ```
 
-A step that travels back to a component with an unanswered call on that connector is that call's response; every other step is a new call (a cache write nobody answers stays unanswered). Packets differ by shape and variant, not by colour alone:
+A step that travels back to a component with an unanswered call to it is that call's response; every other step is a new call (a cache write nobody answers stays unanswered).
+
+Connectors of an ordered lifecycle:
+
+- **Direction:** each direction between two components has its own connector, so request and answer are distinct directed interactions.
+- **Return paths:** a connector that only carries answers has `interaction: "response"` and is drawn as a dashed return path with an open arrow head.
+- **Labels:** a connector keeps its label only when every step on it has the same label. Otherwise (a GET and a SET on the same cache connector) the connector has none and each packet names its own step.
+- **Layout:** the two connectors of a pair get separate ports, also on components that otherwise use one centre port (cache, queue), and a connector label keeps clear of its twin's line.
+- **Diagrams drawn one way only:** when an imported diagram has a single connector for a pair, a step against its arrow still plays on it, with the warning `synth.sequence_against_arrow`. Packets differ by shape and variant, not by colour alone:
 
 | Step                                     | Variant  | Shape    |
 | ---------------------------------------- | -------- | -------- |

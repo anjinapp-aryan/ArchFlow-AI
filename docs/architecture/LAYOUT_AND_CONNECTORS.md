@@ -40,7 +40,7 @@ Canonical `edge.interaction` (schema minor 2) is either explicit or inferred and
 
 | Interaction | Line | Animation | Packets |
 | --- | --- | --- | --- |
-| `sync_request` | solid, triangle head | none | request capsule; response back on the same connector |
+| `sync_request` | solid, triangle head | none | request capsule; response back on the same connector (graph routing) or on its own return connector (ordered lifecycles) |
 | `async_message` | dotted | running dashes along the connector while a message travels (engine `link` step) | event envelope |
 | `monitoring` | thin dashed teal, open head | none | `probe`: small teal arrow (shows direction), no trail; answer: small diamond, no trail; healthy targets flash "healthy", a failing target stays "unhealthy" |
 | `response` | dashed slate, open head | none | responses of the call it answers |

@@ -341,25 +341,32 @@ function attemptLayout(
   // side "R" = towards higher ranks, "L" = towards lower ranks (LR space)
   type Side = "R" | "L";
   const portY = new Map<string, number>(); // `${key}|${end}` -> y (LR space)
-  const sideLists = new Map<string, { slot: string; other: number; order: number }[]>();
+  const sideLists = new Map<
+    string,
+    { slot: string; other: number; order: number; partner?: string }[]
+  >();
   const addToSide = (
     node: string,
     side: Side,
     slot: string,
     other: number,
     order: number,
+    partner?: string,
   ): void => {
     const k = `${node}|${side}`;
-    sideLists.set(k, [...(sideLists.get(k) ?? []), { slot, other, order }]);
+    sideLists.set(k, [
+      ...(sideLists.get(k) ?? []),
+      { slot, other, order, ...(partner !== undefined ? { partner } : {}) },
+    ]);
   };
   fwd.forEach((f, i) => {
     if (f.ra === f.rb) {
-      addToSide(f.a, "R", `${f.key}|a`, cy(f.b), i);
-      addToSide(f.b, "R", `${f.key}|b`, cy(f.a), i);
+      addToSide(f.a, "R", `${f.key}|a`, cy(f.b), i, f.b);
+      addToSide(f.b, "R", `${f.key}|b`, cy(f.a), i, f.a);
       return;
     }
-    addToSide(f.a, "R", `${f.key}|a`, f.mids[0] ?? cy(f.b), i);
-    addToSide(f.b, "L", `${f.key}|b`, f.mids[f.mids.length - 1] ?? cy(f.a), i);
+    addToSide(f.a, "R", `${f.key}|a`, f.mids[0] ?? cy(f.b), i, f.b);
+    addToSide(f.b, "L", `${f.key}|b`, f.mids[f.mids.length - 1] ?? cy(f.a), i, f.a);
   });
   monEdges.forEach(({ e, key }, i) => {
     if (monitorNodes.has(e.to) || !box.has(e.to)) return;
@@ -372,7 +379,16 @@ function attemptLayout(
     const centerOnly = CENTER_PORT_KINDS.has(nodeById.get(node)?.kind ?? "");
     list.sort((p, q) => p.other - q.other || p.order - q.order);
     list.forEach((p, idx) => {
-      const y = centerOnly ? b.y + b.h / 2 : b.y + (b.h * (idx + 1)) / (list.length + 1);
+      let y = centerOnly ? b.y + b.h / 2 : b.y + (b.h * (idx + 1)) / (list.length + 1);
+      if (centerOnly && p.partner !== undefined) {
+        // connectors in both directions between the same two components (a request and its
+        // return path) stay apart at a centre port too, in the order of the partner's ports
+        const twins = list.filter((q) => q.partner === p.partner);
+        if (twins.length > 1) {
+          const step = Math.min(16, b.h / (twins.length + 1));
+          y += (twins.indexOf(p) - (twins.length - 1) / 2) * step;
+        }
+      }
       portY.set(p.slot, Math.round(y));
     });
   }
@@ -609,6 +625,26 @@ function attemptLayout(
   const placed: Rect[] = [];
   let labelConflicts = 0;
   const nodeRects = [...outNodes.values()];
+  const pathOf = (e: LayoutEdge, wps: Point[]): Point[] | undefined => {
+    const from = outNodes.get(e.from);
+    const to = outNodes.get(e.to);
+    return from && to
+      ? enginePath(from, to, wps, e.arrowStart ?? false, e.arrowEnd ?? true)
+      : undefined;
+  };
+  /**
+   * Packet corridors of the connectors between the same two components (a request and its return
+   * path run side by side), so a label also keeps off its twin's line.
+   */
+  const pair = (e: LayoutEdge): string =>
+    e.from < e.to ? `${e.from}|${e.to}` : `${e.to}|${e.from}`;
+  const corridorsOf = new Map<string, { pair: string; rects: Rect[] }>();
+  edges.forEach((e, i) => {
+    const key = keyOf(e, i);
+    const wps = outRoutes.get(key);
+    const path = wps && pathOf(e, wps);
+    if (path) corridorsOf.set(key, { pair: pair(e), rects: corridors(path) });
+  });
   edges.forEach((e, i) => {
     const key = keyOf(e, i);
     const wps = outRoutes.get(key);
@@ -616,12 +652,13 @@ function attemptLayout(
     const route: EdgeRoute = { waypoints: wps };
     edgeOut.set(key, route);
     if (!e.label) return;
-    const from = outNodes.get(e.from);
-    const to = outNodes.get(e.to);
-    if (!from || !to) return;
-    const path = enginePath(from, to, wps, e.arrowStart ?? false, e.arrowEnd ?? true);
+    const path = pathOf(e, wps);
+    if (!path) return;
     const w = edgeLabelWidth(e.label);
-    const pick = placeLabel(path, w, LABEL_H, nodeRects, placed, isMon(e));
+    const others = [...corridorsOf]
+      .filter(([k, c]) => k !== key && c.pair === pair(e))
+      .flatMap(([, c]) => c.rects);
+    const pick = placeLabel(path, w, LABEL_H, nodeRects, placed, isMon(e), others);
     if (pick.conflict) labelConflicts++;
     route.labelPos = pick.pos;
     route.labelOffset = pick.off;
@@ -635,10 +672,25 @@ function attemptLayout(
 const overlaps = (a: Rect, b: Rect, pad = 0): boolean =>
   a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
 
+/** Where packets ride along a path: each segment grown by half a packet. */
+function corridors(path: Point[]): Rect[] {
+  return path.slice(1).map((b, i) => {
+    const a = path[i]!;
+    return {
+      x: Math.min(a.x, b.x) - PACKET_HALF,
+      y: Math.min(a.y, b.y) - PACKET_HALF,
+      w: Math.abs(a.x - b.x) + 2 * PACKET_HALF,
+      h: Math.abs(a.y - b.y) + 2 * PACKET_HALF,
+    };
+  });
+}
+
 /**
  * First label position along the connector that touches no node and no placed label. Candidates:
  * every straight segment (last segment first for requests, so the label sits next to its target;
  * longest first for monitoring), several points along it, above/below (or beside) the line.
+ * Positions that also stay off the twin connectors (`others`: the return path beside it) are
+ * preferred; when there is none, the first position clear of nodes and labels is used.
  */
 function placeLabel(
   path: Point[],
@@ -647,6 +699,7 @@ function placeLabel(
   nodeRects: Rect[],
   placed: Rect[],
   monitoring: boolean,
+  others: Rect[] = [],
 ): { pos: number; off: number; box: Rect; conflict: boolean } {
   const cum = [0];
   for (let i = 1; i < path.length; i++)
@@ -664,45 +717,38 @@ function placeLabel(
             Number(b.len >= w + 12) - Number(a.len >= w + 12),
         );
   // packets ride every segment of this connector: a label must stay out of that corridor
-  const corridors: Rect[] = path.slice(1).map((b, i) => {
-    const a = path[i]!;
-    return {
-      x: Math.min(a.x, b.x) - PACKET_HALF,
-      y: Math.min(a.y, b.y) - PACKET_HALF,
-      w: Math.abs(a.x - b.x) + 2 * PACKET_HALF,
-      h: Math.abs(a.y - b.y) + 2 * PACKET_HALF,
-    };
-  });
+  const own = corridors(path);
   let fallback: { pos: number; off: number; box: Rect } | undefined;
-  for (const s of order) {
-    const a = path[s.i]!;
-    const b = path[s.i + 1]!;
-    const horizontal = Math.abs(b.y - a.y) < 0.5;
-    const along = horizontal ? w : h;
-    if (s.len < 8) continue;
-    // below a horizontal line first: the engine draws a moving packet's own label 16 px above
-    // the packet, so a connector label above the line would be crossed by every packet label
-    // and clear of the packet itself (capsules are ~14 px tall, centred on the line)
-    const offs = horizontal
-      ? [-(h / 2 + LABEL_CLEAR), h / 2 + LABEL_CLEAR]
-      : [w / 2 + LABEL_CLEAR + 3, -(w / 2 + LABEL_CLEAR + 3)];
-    for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) {
-      const lenAt = cum[s.i]! + s.len * f;
-      // keep the label alongside this segment, clear of its corners
-      if (s.len >= along + 8 && (s.len * f < along / 2 + 4 || s.len * (1 - f) < along / 2 + 4))
-        continue;
-      const pos = lenAt / total;
-      for (const off of offs) {
-        const c = pointAlong(path, pos, off);
-        const bx: Rect = { x: c.x - w / 2, y: c.y - h / 2, w, h };
-        fallback ??= { pos, off, box: bx };
-        if (nodeRects.some((r) => overlaps(bx, r, 3))) continue;
-        if (placed.some((r) => overlaps(bx, r, 2))) continue;
-        if (corridors.some((r) => overlaps(bx, r))) continue;
-        return { pos: round4(pos), off: Math.round(off * 10) / 10, box: bx, conflict: false };
+  for (const avoid of others.length ? [[...own, ...others], own] : [own])
+    for (const s of order) {
+      const a = path[s.i]!;
+      const b = path[s.i + 1]!;
+      const horizontal = Math.abs(b.y - a.y) < 0.5;
+      const along = horizontal ? w : h;
+      if (s.len < 8) continue;
+      // below a horizontal line first: the engine draws a moving packet's own label 16 px above
+      // the packet, so a connector label above the line would be crossed by every packet label
+      // and clear of the packet itself (capsules are ~14 px tall, centred on the line)
+      const offs = horizontal
+        ? [-(h / 2 + LABEL_CLEAR), h / 2 + LABEL_CLEAR]
+        : [w / 2 + LABEL_CLEAR + 3, -(w / 2 + LABEL_CLEAR + 3)];
+      for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+        const lenAt = cum[s.i]! + s.len * f;
+        // keep the label alongside this segment, clear of its corners
+        if (s.len >= along + 8 && (s.len * f < along / 2 + 4 || s.len * (1 - f) < along / 2 + 4))
+          continue;
+        const pos = lenAt / total;
+        for (const off of offs) {
+          const c = pointAlong(path, pos, off);
+          const bx: Rect = { x: c.x - w / 2, y: c.y - h / 2, w, h };
+          fallback ??= { pos, off, box: bx };
+          if (nodeRects.some((r) => overlaps(bx, r, 3))) continue;
+          if (placed.some((r) => overlaps(bx, r, 2))) continue;
+          if (avoid.some((r) => overlaps(bx, r))) continue;
+          return { pos: round4(pos), off: Math.round(off * 10) / 10, box: bx, conflict: false };
+        }
       }
     }
-  }
   const fb = fallback ?? { pos: 0.5, off: 10, box: { x: 0, y: 0, w, h } };
   return { pos: round4(fb.pos), off: Math.round(fb.off * 10) / 10, box: fb.box, conflict: true };
 }

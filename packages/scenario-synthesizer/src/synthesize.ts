@@ -279,19 +279,36 @@ export function synthesizeScenario(
       ok: false,
       errors: [{ code: "synth.sequence_too_long", message: `more than ${MAX_STEPS} steps` }],
     };
+  /**
+   * The connector a step a -> b travels on: one whose arrow points from a to b (or a two-way /
+   * undirected one). Only when the diagram draws the pair one way only does the packet travel
+   * against the arrow, and that is reported once per connector.
+   */
+  const againstArrow = new Set<string>();
+  const stepEdge = (a: string, b: string): CanonicalEdge | undefined => {
+    const between = edges.filter(
+      (x) => !isMonitoring(x) && ((x.from === a && x.to === b) || (x.from === b && x.to === a)),
+    );
+    const along = (x: CanonicalEdge): boolean =>
+      x.direction === "both" ||
+      x.direction === "none" ||
+      (x.direction === "forward" ? x.from === a : x.to === a);
+    const e = between.find(along) ?? between[0];
+    if (e && !along(e) && !againstArrow.has(e.id)) {
+      againstArrow.add(e.id);
+      warnings.push({
+        code: "synth.sequence_against_arrow",
+        message: `steps "${byId.get(a)!.label} -> ${byId.get(b)!.label}" travel against the arrow of the only connector between them; draw a connector in that direction to show them on their own path`,
+      });
+    }
+    return e;
+  };
   /** Resolved ordered steps (undefined: graph routing). */
   const sequence = options.sequence?.length
     ? options.sequence.map((st, i) => {
         const a = resolve(st.from, `step ${i + 1} sender`);
         const b = resolve(st.to, `step ${i + 1} receiver`);
-        const e =
-          a !== undefined && b !== undefined
-            ? edges.find(
-                (x) =>
-                  !isMonitoring(x) &&
-                  ((x.from === a && x.to === b) || (x.from === b && x.to === a)),
-              )
-            : undefined;
+        const e = a !== undefined && b !== undefined ? stepEdge(a, b) : undefined;
         if (a !== undefined && b !== undefined && !e)
           errors.push({
             code: "synth.sequence_no_connector",
@@ -795,7 +812,11 @@ export function synthesizeScenario(
   const mainFlow = newFlow(
     `${byId.get(entry!)!.label} request${options.request ? ` ${options.request}` : ""}`,
   );
-  if (options.request) note(options.request.slice(0, 500), start, 1600, mainFlow, byId.get(entry!));
+  // the request as a note, unless the first ordered step already shows it as its label
+  const requestShown =
+    sequence !== undefined && sequence[0]!.label?.trim() === options.request?.trim();
+  if (options.request && !requestShown)
+    note(options.request.slice(0, 500), start, 1600, mainFlow, byId.get(entry!));
   const end = sequence
     ? playSequence(start, mainFlow)
     : visit(entry!, start, mainFlow, new Set([entry!]));

@@ -90,11 +90,16 @@ describe("scenario validation and instructions", () => {
       ["Redis", "cache"],
       ["PostgreSQL", "db"],
     ]);
-    // one connector per pair of components; every instruction line is one animated packet
-    expect(r.document.diagram.edges.map((e) => e.label)).toEqual([
-      "HTTP request",
-      "GET product:101",
-      "SELECT product",
+    // one directed connector per direction; every instruction line is one animated packet
+    expect(
+      r.document.diagram.edges.map((e) => [`${e.from}->${e.to}`, e.interaction, e.label]),
+    ).toEqual([
+      ["client->spring-boot-api", "sync_request", "HTTP request"],
+      ["spring-boot-api->redis", "sync_request", undefined], // GET and SET: labels on packets
+      ["redis->spring-boot-api", "response", "cache miss"],
+      ["spring-boot-api->postgresql", "sync_request", "SELECT product"],
+      ["postgresql->spring-boot-api", "response", "product data"],
+      ["spring-boot-api->client", "response", "HTTP 200 response"],
     ]);
     const packets = r.document.scenario!.events.filter((e) => e.type === "packet");
     expect(packets).toHaveLength(REDIS_SCENARIO.steps.length);
