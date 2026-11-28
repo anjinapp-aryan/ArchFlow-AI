@@ -248,6 +248,12 @@ describe("web app (production build)", () => {
       () => !(document.querySelector("#animate") as HTMLButtonElement).disabled,
     );
     await page.click("#play"); // pause
+    // read the clock only once the pause is shown: the display updates on the next frame, so a
+    // slow runner could otherwise read the time from before the pause (0.0 s, then 0.1 s)
+    await page.waitForFunction(() => !document.body.classList.contains("playing"));
+    await page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))),
+    );
     const corner = (): Promise<number[]> =>
       page.$eval("#canvas", (c) => {
         const d = (c as HTMLCanvasElement).getContext("2d")!.getImageData(2, 2, 1, 1).data;

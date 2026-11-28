@@ -105,27 +105,34 @@ async function shoot(theme: ThemeId, t: number, nodes: string[]): Promise<Shot> 
           const text = new H.BrowserText(document.createElement("canvas").getContext("2d")!);
           const host = await H.EngineHost.create(g.AdPlayerEngine, text.measure);
           host.load(docJson);
-          window.postMessage({ type: "ad-player", action: "seek", time }, "*");
-          await new Promise<void>((r) =>
-            requestAnimationFrame(() => requestAnimationFrame(() => r())),
-          );
+          // both sides must draw with the loaded fonts, and the upstream player must have
+          // painted the seeked frame: on a cold, slow runner (Windows CI) two animation frames
+          // are not always enough, so compare until the frames agree (or give up and report)
+          await document.fonts.ready;
           const up = document.querySelector("canvas.ad-canvas") as HTMLCanvasElement;
           const mine = document.createElement("canvas");
-          mine.width = up.width;
-          mine.height = up.height;
           const ctx = mine.getContext("2d", { willReadFrequently: true })!;
           const bg = host.loaded.background || "#0a111f";
           const [bx, by, bw, bh] = host.loaded.bounds;
-          H.paintFrame(
-            ctx,
-            host.frame(time),
-            { width: up.width, height: up.height, bounds: host.loaded.bounds, background: bg },
-            text,
-          );
-          const a1 = up.getContext("2d")!.getImageData(0, 0, up.width, up.height).data;
-          const a2 = ctx.getImageData(0, 0, up.width, up.height).data;
-          let parity = 0;
-          for (let i = 0; i < a1.length; i++) if (a1[i] !== a2[i]) parity++;
+          let parity = -1;
+          for (let attempt = 0; attempt < 20 && parity !== 0; attempt++) {
+            window.postMessage({ type: "ad-player", action: "seek", time }, "*");
+            await new Promise<void>((r) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => r())),
+            );
+            mine.width = up.width;
+            mine.height = up.height;
+            H.paintFrame(
+              ctx,
+              host.frame(time),
+              { width: up.width, height: up.height, bounds: host.loaded.bounds, background: bg },
+              text,
+            );
+            const a1 = up.getContext("2d")!.getImageData(0, 0, up.width, up.height).data;
+            const a2 = ctx.getImageData(0, 0, up.width, up.height).data;
+            parity = 0;
+            for (let i = 0; i < a1.length; i++) if (a1[i] !== a2[i]) parity++;
+          }
           const k = Math.min(up.width / bw, up.height / bh);
           const ox = (up.width - bw * k) / 2 - bx * k;
           const oy = (up.height - bh * k) / 2 - by * k;
