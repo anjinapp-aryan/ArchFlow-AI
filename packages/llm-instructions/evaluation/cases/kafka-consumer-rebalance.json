@@ -1,0 +1,150 @@
+{
+  "id": "kafka-consumer-rebalance",
+  "version": "1.0.1",
+  "question": "What happens during a Kafka consumer group rebalance when a new consumer joins?",
+  "expect": {
+    "domains": ["kafka"],
+    "roles": {
+      "coordinator": ["coordinator"],
+      "newConsumer": ["consumer 2", "consumer b", "new consumer", "(new)", "consumer-2"],
+      "consumer": ["consumer 1", "consumer a", "existing consumer", "consumer-1", "consumer"],
+      "kafka": ["kafka", "broker", "partition"]
+    },
+    "requiredRoles": ["coordinator", "newConsumer", "consumer"],
+    "closed": true,
+    "scenarios": [
+      {
+        "name": [],
+        "steps": [
+          {
+            "from": "newConsumer",
+            "to": "coordinator",
+            "kind": ["request"],
+            "label": ["joingroup", "join"]
+          },
+          { "from": "coordinator", "to": "consumer", "kind": ["response"], "label": ["rebalance"] },
+          {
+            "from": "consumer",
+            "to": "coordinator",
+            "kind": ["request"],
+            "label": ["joingroup", "join"]
+          },
+          {
+            "from": "coordinator",
+            "to": "consumer",
+            "kind": ["response"],
+            "label": ["leader", "member"]
+          },
+          { "from": "coordinator", "to": "newConsumer", "kind": ["response"] },
+          {
+            "from": "consumer",
+            "to": "coordinator",
+            "kind": ["request"],
+            "label": ["syncgroup", "sync"]
+          },
+          {
+            "from": "newConsumer",
+            "to": "coordinator",
+            "kind": ["request"],
+            "label": ["syncgroup", "sync"]
+          },
+          {
+            "from": "coordinator",
+            "to": "consumer",
+            "kind": ["response"],
+            "label": ["partition", "assign"]
+          },
+          {
+            "from": "coordinator",
+            "to": "newConsumer",
+            "kind": ["response"],
+            "label": ["partition", "assign"]
+          }
+        ],
+        "require": [
+          { "from": "newConsumer", "to": "kafka", "kind": ["request"], "label": ["fetch", "poll"] }
+        ]
+      }
+    ]
+  },
+  "reference": {
+    "title": "Kafka Consumer Group Rebalance",
+    "request": "",
+    "scenarios": [
+      {
+        "name": "New consumer joins",
+        "steps": [
+          {
+            "from": "Consumer 2 (new)",
+            "to": "Group Coordinator",
+            "kind": "request",
+            "label": "JoinGroup"
+          },
+          {
+            "from": "Consumer 1",
+            "to": "Group Coordinator",
+            "kind": "request",
+            "label": "Heartbeat"
+          },
+          {
+            "from": "Group Coordinator",
+            "to": "Consumer 1",
+            "kind": "response",
+            "label": "REBALANCE_IN_PROGRESS"
+          },
+          {
+            "from": "Consumer 1",
+            "to": "Group Coordinator",
+            "kind": "request",
+            "label": "JoinGroup"
+          },
+          {
+            "from": "Group Coordinator",
+            "to": "Consumer 1",
+            "kind": "response",
+            "label": "JoinGroup leader with member list"
+          },
+          {
+            "from": "Group Coordinator",
+            "to": "Consumer 2 (new)",
+            "kind": "response",
+            "label": "JoinGroup member id"
+          },
+          {
+            "from": "Consumer 1",
+            "to": "Group Coordinator",
+            "kind": "request",
+            "label": "SyncGroup with assignment"
+          },
+          {
+            "from": "Consumer 2 (new)",
+            "to": "Group Coordinator",
+            "kind": "request",
+            "label": "SyncGroup"
+          },
+          {
+            "from": "Group Coordinator",
+            "to": "Consumer 1",
+            "kind": "response",
+            "label": "assigned partitions 0-1"
+          },
+          {
+            "from": "Group Coordinator",
+            "to": "Consumer 2 (new)",
+            "kind": "response",
+            "label": "assigned partitions 2-3"
+          },
+          {
+            "from": "Consumer 2 (new)",
+            "to": "Kafka",
+            "kind": "request",
+            "label": "Fetch partition 2 from committed offset"
+          },
+          { "from": "Kafka", "to": "Consumer 2 (new)", "kind": "response", "label": "records" }
+        ],
+        "failures": []
+      }
+    ],
+    "monitors": []
+  }
+}

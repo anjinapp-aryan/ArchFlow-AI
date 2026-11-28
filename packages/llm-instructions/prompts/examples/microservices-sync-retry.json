@@ -1,0 +1,100 @@
+{
+  "id": "microservices-sync-retry",
+  "version": "1.0.0",
+  "domains": ["microservices", "databases"],
+  "default": true,
+  "question": "How does an order service call a payment service, and what happens when it times out?",
+  "reply": {
+    "title": "Order to Payment Call with Retry",
+    "request": "POST /api/orders",
+    "scenarios": [
+      {
+        "name": "Successful call",
+        "steps": [
+          {
+            "from": "Client",
+            "to": "Order Service",
+            "kind": "request",
+            "label": "POST /api/orders"
+          },
+          {
+            "from": "Order Service",
+            "to": "Payment Service",
+            "kind": "request",
+            "label": "POST /payments"
+          },
+          {
+            "from": "Payment Service",
+            "to": "Payments DB",
+            "kind": "request",
+            "label": "INSERT payments"
+          },
+          {
+            "from": "Payments DB",
+            "to": "Payment Service",
+            "kind": "response",
+            "label": "INSERT 1"
+          },
+          {
+            "from": "Payment Service",
+            "to": "Order Service",
+            "kind": "response",
+            "label": "HTTP 201 payment id"
+          },
+          {
+            "from": "Order Service",
+            "to": "Client",
+            "kind": "response",
+            "label": "HTTP 201 order confirmed"
+          }
+        ],
+        "failures": []
+      },
+      {
+        "name": "Timeout and retry",
+        "steps": [
+          {
+            "from": "Client",
+            "to": "Order Service",
+            "kind": "request",
+            "label": "POST /api/orders"
+          },
+          {
+            "from": "Order Service",
+            "to": "Payment Service",
+            "kind": "request",
+            "label": "POST /payments"
+          },
+          {
+            "from": "Payment Service",
+            "to": "Payments DB",
+            "kind": "request",
+            "label": "INSERT payments"
+          },
+          {
+            "from": "Payments DB",
+            "to": "Payment Service",
+            "kind": "response",
+            "label": "INSERT 1"
+          },
+          {
+            "from": "Payment Service",
+            "to": "Order Service",
+            "kind": "response",
+            "label": "HTTP 201 payment id"
+          },
+          {
+            "from": "Order Service",
+            "to": "Client",
+            "kind": "response",
+            "label": "HTTP 201 order confirmed"
+          }
+        ],
+        "failures": [
+          { "from": "Order Service", "to": "Payment Service", "mode": "timeout", "retries": 1 }
+        ]
+      }
+    ],
+    "monitors": []
+  }
+}

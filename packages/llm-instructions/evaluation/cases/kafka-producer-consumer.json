@@ -1,0 +1,72 @@
+{
+  "id": "kafka-producer-consumer",
+  "version": "1.0.1",
+  "question": "How does a Kafka producer send order events that a consumer processes?",
+  "expect": {
+    "domains": ["kafka"],
+    "roles": {
+      "kafka": ["kafka", "broker", "topic"],
+      "consumer": [
+        "consumer",
+        "processor",
+        "fulfillment",
+        "shipping",
+        "inventory",
+        "notification",
+        "worker"
+      ],
+      "producer": ["producer", "order service", "orders service", "checkout", "order api"],
+      "db": ["db", "database", "postgres", "postgresql", "mysql"]
+    },
+    "requiredRoles": ["producer", "kafka", "consumer"],
+    "closed": false,
+    "scenarios": [
+      {
+        "name": [],
+        "steps": [
+          { "from": "producer", "to": "kafka", "kind": ["async", "request"], "label": ["order"] },
+          {
+            "from": "kafka",
+            "to": "consumer",
+            "kind": ["async", "response"],
+            "label": ["order", "record"]
+          }
+        ],
+        "forbid": [{ "from": "consumer", "to": "producer" }]
+      }
+    ]
+  },
+  "reference": {
+    "title": "Kafka Order Events",
+    "request": "",
+    "scenarios": [
+      {
+        "name": "Produce and consume",
+        "steps": [
+          {
+            "from": "Order Service",
+            "to": "Kafka",
+            "kind": "async",
+            "label": "OrderCreated to orders"
+          },
+          { "from": "Order Consumer", "to": "Kafka", "kind": "request", "label": "poll orders" },
+          {
+            "from": "Kafka",
+            "to": "Order Consumer",
+            "kind": "response",
+            "label": "records OrderCreated"
+          },
+          { "from": "Order Consumer", "to": "Kafka", "kind": "request", "label": "commit offset" },
+          {
+            "from": "Kafka",
+            "to": "Order Consumer",
+            "kind": "response",
+            "label": "offset committed"
+          }
+        ],
+        "failures": []
+      }
+    ],
+    "monitors": []
+  }
+}

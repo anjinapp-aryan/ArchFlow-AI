@@ -1,5 +1,12 @@
 import type { ConfigResult } from "./config.ts";
-import { convertToInstructions, describeAttempts, redact, type FetchLike } from "./client.ts";
+import {
+  convertToInstructions,
+  describeAttempts,
+  redact,
+  type FetchLike,
+  type GenerationMeta,
+} from "./client.ts";
+import type { PromptLibrary } from "./prompts.ts";
 import type { InstructionScenario } from "./scenario.ts";
 import type { ProviderStats } from "./stats.ts";
 
@@ -29,6 +36,8 @@ export type InstructionsResponse =
       attempts: AttemptSummary[];
       /** Human-readable account of the attempts, e.g. "gemini: timed out after 30 s; groq: answered in 1.2 s". */
       progress: string;
+      /** Prompt, domain and schema versions, provider, model, time and scenario id. */
+      meta: GenerationMeta;
     }
   | { ok: false; code: string; message: string; attempts?: AttemptSummary[] };
 
@@ -85,6 +94,7 @@ export async function handleInstructionsRequest(
     signal?: AbortSignal;
     stats?: ProviderStats;
     now?: () => number;
+    library?: PromptLibrary;
   },
 ): Promise<ApiResponse> {
   const input = readPrompt(rawBody);
@@ -95,6 +105,7 @@ export async function handleInstructionsRequest(
     ...(deps.fetch ? { fetch: deps.fetch } : {}),
     ...(deps.signal ? { signal: deps.signal } : {}),
     ...(deps.now ? { now: deps.now } : {}),
+    ...(deps.library ? { library: deps.library } : {}),
   });
   deps.stats?.record(r.attempts);
   const attempts = r.attempts.map((a) => ({
@@ -121,6 +132,7 @@ export async function handleInstructionsRequest(
       model: r.model,
       attempts,
       progress: redact(describeAttempts(r.attempts, config.timeoutMs), config),
+      meta: r.meta,
     },
   };
 }

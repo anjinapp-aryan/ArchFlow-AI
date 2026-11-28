@@ -37,6 +37,12 @@ import type { FailureSpec, SynthesisIssue, SynthesisOptions } from "./synthesize
  *   Redis -> Spring Boot API : cache miss          (reply on the same connector)
  *   Spring Boot API -> Redis : SET product:101     (second call on the same connector)
  * Descriptions without such lines keep the graph-routing behaviour.
+ *
+ * Named scenarios: `scenario: Cache hit` starts a named alternative path; the lines after it
+ * (until the next `scenario:`) are its ordered steps, and `fail:` lines inside it apply to that
+ * path only. Scenarios reuse the same components and connectors and play one after another.
+ * A description with a `scenario:` line is always an ordered lifecycle. In ordered lifecycles a
+ * step is asynchronous exactly when it is written with a dashed arrow (`A ..> B`).
  */
 
 export interface DescriptionResult {
@@ -149,8 +155,18 @@ export function parseDescription(text: string): DescriptionResult {
     monitoring?: true;
   }[] = [];
   /** Every non-monitoring interaction in the order written (before connector de-duplication). */
-  const steps: { from: string; to: string; label?: string; sync: boolean }[] = [];
+  const steps: {
+    from: string;
+    to: string;
+    label?: string;
+    sync: boolean;
+    async: boolean;
+    scenario?: string;
+  }[] = [];
   let monitoringStatement = false;
+  /** Current `scenario:` section, and whether any was written. */
+  let section: string | undefined;
+  let sections = false;
   const edge = (
     a: string,
     b: string,
@@ -171,6 +187,8 @@ export function parseDescription(text: string): DescriptionResult {
         to: b,
         ...(label ? { label: label.slice(0, LIMITS.maxLabelLength) } : {}),
         sync: direction === "forward" && stroke === "solid",
+        async: stroke !== "solid",
+        ...(section ? { scenario: section } : {}),
       });
     if (rawEdges.some((e) => e.from === a && e.to === b && (e.label ?? "") === (label ?? "")))
       return;
@@ -204,6 +222,11 @@ export function parseDescription(text: string): DescriptionResult {
       title = clean(m[1]!) || title;
       continue;
     }
+    if (!monitoringStatement && (m = /^scenario\s*:\s*(.+)$/i.exec(st))) {
+      section = clean(m[1]!).slice(0, LIMITS.maxLabelLength) || undefined;
+      sections ||= section !== undefined;
+      continue;
+    }
     if ((m = /^entry\s*:\s*(.+)$/i.exec(st))) {
       options.entry = clean(m[1]!);
       continue;
@@ -223,6 +246,7 @@ export function parseDescription(text: string): DescriptionResult {
         to: clean(m[2]!),
         mode: (m[3]?.toLowerCase() as "timeout" | "error") ?? "timeout",
         retries: m[4] ? parseInt(m[4], 10) : 1,
+        ...(section ? { scenario: section } : {}),
       });
       continue;
     }
@@ -232,6 +256,7 @@ export function parseDescription(text: string): DescriptionResult {
         to: clean(m[2]!),
         mode: /time/i.test(st) ? "timeout" : "error",
         retries: retriesWord(m[3]),
+        ...(section ? { scenario: section } : {}),
       });
       continue;
     }
@@ -317,14 +342,16 @@ export function parseDescription(text: string): DescriptionResult {
 
   // an ordered lifecycle: one connector per pair of components, every line a step on it
   const pairKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
-  const sequential = steps.some((s, j) =>
-    steps.some(
-      (r, i) =>
-        i < j &&
-        ((s.sync && r.sync && r.from === s.to && r.to === s.from) ||
-          (r.from === s.from && r.to === s.to && (r.label ?? "") !== (s.label ?? ""))),
-    ),
-  );
+  const sequential =
+    (sections && steps.length > 0) ||
+    steps.some((s, j) =>
+      steps.some(
+        (r, i) =>
+          i < j &&
+          ((s.sync && r.sync && r.from === s.to && r.to === s.from) ||
+            (r.from === s.from && r.to === s.to && (r.label ?? "") !== (s.label ?? ""))),
+      ),
+    );
   if (sequential) {
     const seen = new Set<string>();
     const kept = rawEdges.filter((e) => {
@@ -339,6 +366,8 @@ export function parseDescription(text: string): DescriptionResult {
       from: labels.get(s.from)!,
       to: labels.get(s.to)!,
       ...(s.label ? { label: s.label } : {}),
+      async: s.async,
+      ...(s.scenario ? { scenario: s.scenario } : {}),
     }));
   }
 
@@ -362,7 +391,12 @@ export function parseDescription(text: string): DescriptionResult {
       : e.stroke === "solid"
         ? "sync_request"
         : "async_message";
-    if (!e.monitoring && looksLikeMonitoring(e.label, { label: labels.get(e.from)! })) {
+    // In an ordered lifecycle the connector carries written steps: a step labelled like a
+    // health check (a Kafka "Heartbeat") is still traffic. Health-check components still count.
+    const reason = e.monitoring
+      ? undefined
+      : looksLikeMonitoring(e.label, { label: labels.get(e.from)! });
+    if (reason && !(sequential && reason === "label")) {
       interaction = "monitoring";
       inferred.push(`${labels.get(e.from)} -> ${labels.get(e.to)}`);
     }

@@ -189,3 +189,92 @@ describe("compatibility", () => {
     );
   });
 });
+
+describe("named scenarios (alternative paths on shared components)", () => {
+  const TWO_PATHS = `title: Redis cache-aside
+request: GET /api/products/101
+
+scenario: Cache miss
+Client -> Spring Boot API : GET /api/products/101
+Spring Boot API -> Redis : GET product:101
+Redis -> Spring Boot API : cache miss
+Spring Boot API -> PostgreSQL : SELECT product
+PostgreSQL -> Spring Boot API : product row
+Spring Boot API -> Client : HTTP 200
+fail: Spring Boot API -> PostgreSQL timeout retries 1
+
+scenario: Cache hit
+Client -> Spring Boot API : GET /api/products/101
+Spring Boot API -> Redis : GET product:101
+Redis -> Spring Boot API : cache hit
+Spring Boot API -> Client : HTTP 200
+`;
+
+  it("each scenario gets its own flow and caption, and they play one after another", () => {
+    const d = animate(TWO_PATHS);
+    expect(d.diagram.nodes.map((n) => n.label)).toEqual([
+      "Client",
+      "Spring Boot API",
+      "Redis",
+      "PostgreSQL",
+    ]);
+    expect(d.diagram.edges).toHaveLength(3);
+    const flows = new Map(d.scenario!.flows.map((f) => [f.label, f.id]));
+    const miss = flows.get("Cache miss")!;
+    const hit = flows.get("Cache hit")!;
+    expect(miss && hit).toBeTruthy();
+    const ps = packets(d);
+    const of = (f: string) => ps.filter((p) => p.flowId === f);
+    // 6 steps + 1 failed attempt in "Cache miss", 4 steps in "Cache hit"
+    expect([of(miss).length, of(hit).length]).toEqual([7, 4]);
+    const lastMiss = Math.max(...of(miss).map((p) => p.t + p.durationMs));
+    expect(Math.min(...of(hit).map((p) => p.t))).toBeGreaterThan(lastMiss);
+    const captions = d
+      .scenario!.events.filter((e) => e.type === "note")
+      .map((n) => n.type === "note" && n.text);
+    expect(captions).toEqual(expect.arrayContaining(["Cache miss", "Cache hit"]));
+    // calls do not leak between scenarios: every response answers a call of its own scenario
+    const flowOf = new Map(ps.map((p) => [p.id, p.flowId]));
+    for (const p of ps) if (p.respondsTo) expect(flowOf.get(p.respondsTo)).toBe(p.flowId);
+  });
+
+  it("a failure written inside a scenario applies to that scenario only", () => {
+    const d = animate(TWO_PATHS);
+    const hit = d.scenario!.flows.find((f) => f.label === "Cache hit")!.id;
+    expect(packets(d).filter((p) => p.variant === "retry" || p.label === "retry")).toHaveLength(1);
+    expect(packets(d).some((p) => p.flowId === hit && p.attempt)).toBe(false);
+    expect(d.scenario!.events.filter((e) => e.type === "timeout")).toHaveLength(1);
+  });
+
+  it("is deterministic", () => {
+    expect(JSON.stringify(animate(TWO_PATHS))).toBe(JSON.stringify(animate(TWO_PATHS)));
+  });
+
+  it("in ordered lifecycles the written arrow decides sync or async, not the component kind", () => {
+    const d = animate(`title: Kafka
+scenario: Poll
+Order Consumer -> Kafka : poll orders
+Kafka -> Order Consumer : records
+Order Service ..> Kafka : OrderCreated
+`);
+    expect(timeline(d).map((l) => l.replace(/^\S+ /, ""))).toEqual([
+      "request/capsule",
+      "response/dot records",
+      "event/envelope",
+    ]);
+    expect(packets(d)[1]!.respondsTo).toBe(packets(d)[0]!.id);
+  });
+
+  it("a written step labelled like a health check stays traffic in an ordered lifecycle", () => {
+    const r = textToAnimation(`title: Rebalance
+scenario: Join
+Consumer 1 -> Group Coordinator : Heartbeat
+Group Coordinator -> Consumer 1 : REBALANCE_IN_PROGRESS
+`);
+    expect(r.ok && r.warnings).toEqual([]);
+    expect(r.ok && packets(r.document).map((p) => p.variant)).toEqual(["request", "response"]);
+    // graph descriptions keep inferring health checks from labels
+    const g = parseDescription("Load Balancer -> API : GET /health every 30s");
+    expect(g.document!.diagram.edges[0]!.interaction).toBe("monitoring");
+  });
+});

@@ -222,9 +222,20 @@ describe("HTTP handler (mocked)", () => {
     });
     expect(r.status).toBe(200);
     expect(Object.keys(r.body).sort()).toEqual(
-      ["attempts", "instructions", "model", "ok", "progress", "provider", "scenario"].sort(),
+      [
+        "attempts",
+        "instructions",
+        "meta",
+        "model",
+        "ok",
+        "progress",
+        "provider",
+        "scenario",
+      ].sort(),
     );
-    expect(r.body.ok && r.body.scenario).toEqual(REDIS_SCENARIO);
+    // a legacy (schema 1) reply is still accepted and recorded as such
+    expect(r.body.ok && r.body.scenario.title).toBe(REDIS_SCENARIO.title);
+    expect(r.body.ok && r.body.meta.replySchema).toBe("archflow.instructions/1");
     expect(r.body.ok && r.body.instructions).toBe(REDIS_INSTRUCTIONS);
     noKeys(r);
   });

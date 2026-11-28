@@ -1,0 +1,49 @@
+{
+  "id": "aws-alb-path-routing",
+  "version": "1.0.0",
+  "domains": ["aws"],
+  "question": "How does an ALB send /api traffic and website traffic to different services?",
+  "reply": {
+    "title": "ALB Path-Based Routing",
+    "request": "GET /api/cart",
+    "scenarios": [
+      {
+        "name": "Rule 10 /api/*",
+        "steps": [
+          { "from": "Client", "to": "ALB", "kind": "request", "label": "GET /api/cart" },
+          {
+            "from": "ALB",
+            "to": "Cart API (api-tg)",
+            "kind": "request",
+            "label": "rule 10 path /api/*"
+          },
+          {
+            "from": "Cart API (api-tg)",
+            "to": "ALB",
+            "kind": "response",
+            "label": "HTTP 200 JSON"
+          },
+          { "from": "ALB", "to": "Client", "kind": "response", "label": "HTTP 200 JSON" }
+        ],
+        "failures": []
+      },
+      {
+        "name": "Default rule",
+        "steps": [
+          { "from": "Client", "to": "ALB", "kind": "request", "label": "GET /index.html" },
+          { "from": "ALB", "to": "Web App (web-tg)", "kind": "request", "label": "default rule" },
+          { "from": "Web App (web-tg)", "to": "ALB", "kind": "response", "label": "HTTP 200 HTML" },
+          { "from": "ALB", "to": "Client", "kind": "response", "label": "HTTP 200 HTML" }
+        ],
+        "failures": []
+      }
+    ],
+    "monitors": [
+      {
+        "from": "ALB Health Checks",
+        "to": ["Cart API (api-tg)", "Web App (web-tg)"],
+        "label": "GET /health every 30s"
+      }
+    ]
+  }
+}

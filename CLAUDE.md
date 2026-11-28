@@ -27,6 +27,9 @@ npx vitest run --project unit -t "name of test"                 # single test by
 
 npm run web:build && npm run web:serve   # production site in apps/web/dist, served at http://127.0.0.1:8788/ with real _headers
 npm run golden:update                    # rewrite goldens for this environment; review diff and PNGs before committing
+node scripts/prompt-manifest.mjs --check # LLM prompt files vs versions/prompt-manifest.json (also a unit test)
+node scripts/prompt-manifest.mjs --write --prompt-version x.y.z --notes "..."   # record a prompt change (versions must grow)
+ARCHFLOW_LIVE_EVAL=1 npx vitest run --project unit packages/llm-instructions/test/eval-live.test.ts   # manual live prompt evaluation (real API calls, never in CI)
 npm run corpus:generate                  # regenerate fixtures/diagrams; CI checks with `node scripts/make-corpus.mjs --check`
 npm run engine:verify                    # compare build/engine/manifest.json with engine/expected-hashes.json
 ```
@@ -55,6 +58,7 @@ export.ts ─► same engine + painter on OffscreenCanvas ─► WebCodecs ─�
 - **engine-host**: typed wrapper around the WASM build of upstream AnimatedDiagrams; deterministic text metrics (`measure.ts`); `painter.ts` is ported from the upstream player and is tested pixel-identical to it.
 - **engine/**: `upstream.lock.json` is the single source of truth for the pinned upstream revision and toolchain; `expected-hashes.json` records artifact hashes. Do not modify the upstream clone; any needed patch goes in as a patch file applied to the pinned revision.
 - **scenario-synthesizer**: diagram → animation scenario (health/routing, failures, retries) and text description → diagram. See `SYNTHESIZER.md`.
+- **llm-instructions**: server-only "Convert to Instructions". Versioned prompt library (`prompts/`: core rules, keyword-selected domain guidance, golden examples, `versions/prompt-manifest.json`), Zod-validated reply schema `archflow.instructions/2`, provider failover, and the evaluation cases (`evaluation/cases`, scored by `test/evaluate.ts`). See `docs/architecture/PROMPTS.md`.
 - **qa**: golden-frame infrastructure driven by headless Chrome (puppeteer-core).
 - **importer-eval**: importer fidelity corpus, scorer, comparison against native oracle and CogniFlow.
 - `poc/`, `research/`, most of `docs/research` are preserved Phase 0/1.0 evidence, not product code (ignored by lint).

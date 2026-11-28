@@ -14,6 +14,7 @@ describe("reading the instructions endpoint's reply", () => {
       scenario: { title: "T", request: "", steps: [] },
       provider: "gemini",
       model: "m",
+      meta: { promptVersion: "1.0.0", scenarioId: "sc-0123456789abcdef", provider: "gemini" },
     });
     expect(r).toEqual({
       ok: true,
@@ -22,6 +23,7 @@ describe("reading the instructions endpoint's reply", () => {
       provider: "gemini",
       model: "m",
       progress: "",
+      version: "prompt 1.0.0, scenario sc-0123456789abcdef",
     });
   });
 
@@ -41,7 +43,7 @@ describe("reading the instructions endpoint's reply", () => {
 
   it("refuses odd replies", () => {
     expect(readAiResponse(200, { ok: true, instructions: 3 }).ok).toBe(false);
-    expect(readAiResponse(200, { ok: true, instructions: "x".repeat(9000) }).ok).toBe(false);
+    expect(readAiResponse(200, { ok: true, instructions: "x".repeat(17_000) }).ok).toBe(false);
     expect(readAiResponse(500, "boom")).toEqual({
       ok: false,
       message: "The AI service failed (HTTP 500).",

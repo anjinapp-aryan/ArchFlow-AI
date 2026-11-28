@@ -9,7 +9,8 @@
 export const AI_ENDPOINT = "/api/instructions";
 /** Generous: the server tries up to three providers, each with its own timeout. */
 export const AI_TIMEOUT_MS = 150_000;
-const MAX_INSTRUCTIONS = 8000;
+/** Up to 4 scenarios x 16 steps of short lines (the server caps the reply). */
+const MAX_INSTRUCTIONS = 16_000;
 
 export type AiResult =
   | {
@@ -20,6 +21,8 @@ export type AiResult =
       model: string;
       /** e.g. "gemini: timed out after 30 s; groq: answered in 1.2 s" (empty when unknown). */
       progress: string;
+      /** e.g. "prompt 1.0.0, scenario sc-0123456789abcdef" (empty when unknown). */
+      version: string;
     }
   | { ok: false; message: string };
 
@@ -29,6 +32,15 @@ const NOT_AVAILABLE =
 
 const short = (s: unknown, max: number): string | undefined =>
   typeof s === "string" && s.length <= max ? s : undefined;
+
+/** Prompt version and scenario id from the reply's provenance record, as short text. */
+function versionText(meta: unknown): string {
+  if (typeof meta !== "object" || meta === null) return "";
+  const m = meta as Record<string, unknown>;
+  const prompt = short(m["promptVersion"], 40);
+  const id = short(m["scenarioId"], 40);
+  return [prompt && `prompt ${prompt}`, id && `scenario ${id}`].filter(Boolean).join(", ");
+}
 
 /** Interpret the endpoint's reply; anything unexpected becomes a clear message, never a crash. */
 export function readAiResponse(status: number, data: unknown): AiResult {
@@ -44,6 +56,7 @@ export function readAiResponse(status: number, data: unknown): AiResult {
         provider: short(body["provider"], 40) ?? "AI",
         model: short(body["model"], 120) ?? "",
         progress: short(body["progress"], 600) ?? "",
+        version: versionText(body["meta"]),
       };
     return { ok: false, message: "The AI service sent an unexpected reply." };
   }

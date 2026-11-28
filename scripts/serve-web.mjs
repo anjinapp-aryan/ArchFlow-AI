@@ -16,6 +16,7 @@ import { parseEnv } from "node:util";
 import {
   PROMPT_LIMITS,
   createProviderStats,
+  defaultPromptLibrary,
   handleInstructionsRequest,
   readLlmConfig,
 } from "../packages/llm-instructions/src/index.ts";
@@ -58,6 +59,16 @@ const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
  * ArchFlow's own environment: `.env.local` at the repository root (git-ignored), overridden by
  * real environment variables. Nothing outside this repository is read.
  */
+/** Version of the prompt library in use (no prompt text). */
+function promptInfo() {
+  const lib = defaultPromptLibrary();
+  return {
+    version: `${lib.manifest.promptVersion}${lib.modified.length ? "+modified" : ""}`,
+    outputSchema: lib.manifest.outputSchema,
+    domains: lib.domains.map((d) => `${d.id}@${d.version}`),
+  };
+}
+
 export function loadLocalEnv(file = join(repoRoot, ".env.local")) {
   const fromFile = existsSync(file) ? parseEnv(readFileSync(file, "utf8")) : {};
   return { ...fromFile, ...process.env };
@@ -105,6 +116,7 @@ function apiHandler(port, llm) {
           order: config.ok ? config.config.routes.map((r) => `${r.id}/${r.model}`) : [],
           timeoutMs: config.ok ? config.config.timeoutMs : null,
           providers: stats.snapshot(),
+          prompt: promptInfo(),
         },
         rules,
       );
@@ -159,7 +171,7 @@ function apiHandler(port, llm) {
           .join("; ");
         if (!llm.quiet)
           console.log(
-            `[llm] ${r.status} ${r.body.ok ? `${r.body.provider} ${r.body.model}` : r.body.code} ${Date.now() - started} ms${tries ? ` (${tries})` : ""}`,
+            `[llm] ${r.status} ${r.body.ok ? `${r.body.provider} ${r.body.model} prompt ${r.body.meta.promptVersion} [${r.body.meta.domains.map((d) => `${d.id}@${d.version}`).join(" ") || "no domain"}] ${r.body.meta.scenarioId}` : r.body.code} ${Date.now() - started} ms${tries ? ` (${tries})` : ""}`,
           );
         send(res, r.status, r.body, rules);
       } catch {

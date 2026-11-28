@@ -404,7 +404,7 @@ async function convertLine(): Promise<void> {
       setAiStatus(r.message, "error");
       return;
     }
-    const via = `${r.provider}${r.model ? ` · ${r.model}` : ""}`;
+    const via = `${r.provider}${r.model ? ` · ${r.model}` : ""}${r.version ? ` · ${r.version}` : ""}`;
     const ready = `Instructions ready (${via}${r.progress.includes(";") ? `; ${r.progress}` : ""}). Edit them below, then Generate Diagram.`;
     if (needsReplaceConfirmation(ui.source.value, r.instructions)) {
       // never overwrite the user's text silently: keep the result until Replace or Cancel

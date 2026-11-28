@@ -1,0 +1,102 @@
+{
+  "id": "aws-alb-priority-routing",
+  "version": "1.0.0",
+  "question": "How does an AWS ALB route requests using priority-based listener rules?",
+  "expect": {
+    "domains": ["aws"],
+    "roles": {
+      "client": ["client", "user", "browser"],
+      "health": ["health check"],
+      "alb": ["alb", "load balancer", "listener"],
+      "target": ["service", "target", "tg", "api", "app", "server", "lambda", "web"]
+    },
+    "requiredRoles": ["client", "alb", "target"],
+    "closed": true,
+    "scenarios": [
+      {
+        "name": ["default"],
+        "steps": [
+          { "from": "client", "to": "alb", "kind": ["request"] },
+          { "from": "alb", "to": "target", "kind": ["request"], "label": ["default"] },
+          { "from": "target", "to": "alb", "kind": ["response"] },
+          { "from": "alb", "to": "client", "kind": ["response"] }
+        ]
+      },
+      {
+        "name": ["rule", "priority"],
+        "steps": [
+          { "from": "client", "to": "alb", "kind": ["request"], "label": ["/"] },
+          { "from": "alb", "to": "target", "kind": ["request"], "label": ["priority", "rule"] },
+          { "from": "target", "to": "alb", "kind": ["response"] },
+          { "from": "alb", "to": "client", "kind": ["response"] }
+        ]
+      },
+      {
+        "name": ["rule", "priority"],
+        "steps": [
+          { "from": "client", "to": "alb", "kind": ["request"], "label": ["/"] },
+          { "from": "alb", "to": "target", "kind": ["request"], "label": ["priority", "rule"] },
+          { "from": "target", "to": "alb", "kind": ["response"] },
+          { "from": "alb", "to": "client", "kind": ["response"] }
+        ]
+      }
+    ]
+  },
+  "reference": {
+    "title": "ALB Priority-Based Routing",
+    "request": "GET /api/orders/7",
+    "scenarios": [
+      {
+        "name": "Rule 10 /api/orders/*",
+        "steps": [
+          { "from": "Client", "to": "ALB", "kind": "request", "label": "GET /api/orders/7" },
+          {
+            "from": "ALB",
+            "to": "Orders Service (orders-tg)",
+            "kind": "request",
+            "label": "priority 10 path /api/orders/*"
+          },
+          {
+            "from": "Orders Service (orders-tg)",
+            "to": "ALB",
+            "kind": "response",
+            "label": "HTTP 200 JSON"
+          },
+          { "from": "ALB", "to": "Client", "kind": "response", "label": "HTTP 200 JSON" }
+        ],
+        "failures": []
+      },
+      {
+        "name": "Rule 20 /api/*",
+        "steps": [
+          { "from": "Client", "to": "ALB", "kind": "request", "label": "GET /api/users/3" },
+          {
+            "from": "ALB",
+            "to": "Users Service (api-tg)",
+            "kind": "request",
+            "label": "priority 20 path /api/*"
+          },
+          {
+            "from": "Users Service (api-tg)",
+            "to": "ALB",
+            "kind": "response",
+            "label": "HTTP 200 JSON"
+          },
+          { "from": "ALB", "to": "Client", "kind": "response", "label": "HTTP 200 JSON" }
+        ],
+        "failures": []
+      },
+      {
+        "name": "Default rule",
+        "steps": [
+          { "from": "Client", "to": "ALB", "kind": "request", "label": "GET /" },
+          { "from": "ALB", "to": "Web App (web-tg)", "kind": "request", "label": "default rule" },
+          { "from": "Web App (web-tg)", "to": "ALB", "kind": "response", "label": "HTTP 200 HTML" },
+          { "from": "ALB", "to": "Client", "kind": "response", "label": "HTTP 200 HTML" }
+        ],
+        "failures": []
+      }
+    ],
+    "monitors": []
+  }
+}

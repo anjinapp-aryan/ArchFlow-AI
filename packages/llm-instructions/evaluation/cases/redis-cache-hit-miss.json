@@ -1,0 +1,128 @@
+{
+  "id": "redis-cache-hit-miss",
+  "version": "1.1.0",
+  "question": "Show how a Spring Boot product API uses Redis on a cache hit and a cache miss.",
+  "expect": {
+    "domains": ["redis", "spring-boot"],
+    "roles": {
+      "client": ["client", "user", "browser", "frontend", "mobile"],
+      "cache": ["redis"],
+      "db": ["postgres", "postgresql", "mysql", "database", "db", "sql"],
+      "api": ["spring boot", "api", "service", "application", "app", "backend"]
+    },
+    "closed": true,
+    "scenarios": [
+      {
+        "name": ["miss"],
+        "steps": [
+          { "from": "client", "to": "api", "kind": ["request"] },
+          { "from": "api", "to": "cache", "kind": ["request"], "labelRegex": "\\bGET\\s+\\S+" },
+          { "from": "cache", "to": "api", "kind": ["response"], "label": ["miss", "nil"] },
+          { "from": "api", "to": "db", "kind": ["request"], "label": ["select", "query", "find"] },
+          { "from": "db", "to": "api", "kind": ["response"] },
+          {
+            "from": "api",
+            "to": "cache",
+            "kind": ["request"],
+            "labelRegex": "\\bSET\\s+\\S+\\s+\\S.*?\\s(EX|PX|TTL)\\s+\\d+|\\bSETEX\\s+\\S+\\s+\\d+\\s+\\S+"
+          },
+          { "from": "cache", "to": "api", "kind": ["response"], "label": ["ok"] },
+          { "from": "api", "to": "client", "kind": ["response"], "label": ["200"] }
+        ],
+        "forbid": [{ "from": "cache", "to": "api", "label": ["hit"] }]
+      },
+      {
+        "name": ["hit"],
+        "steps": [
+          { "from": "client", "to": "api", "kind": ["request"] },
+          { "from": "api", "to": "cache", "kind": ["request"], "labelRegex": "\\bGET\\s+\\S+" },
+          {
+            "from": "cache",
+            "to": "api",
+            "kind": ["response"],
+            "label": ["hit"],
+            "labelRegex": "\\{[^}]+\\}|<[^>]+>|\\b(value|json|data|payload|object)\\b"
+          },
+          { "from": "api", "to": "client", "kind": ["response"], "label": ["200"] }
+        ],
+        "forbid": [{ "touches": "db" }, { "from": "api", "to": "cache", "label": ["set"] }]
+      }
+    ]
+  },
+  "reference": {
+    "title": "Redis Cache for a Spring Boot Product API",
+    "request": "GET /api/products/7",
+    "scenarios": [
+      {
+        "name": "Cache miss",
+        "steps": [
+          {
+            "from": "Client",
+            "to": "Spring Boot API",
+            "kind": "request",
+            "label": "GET /api/products/7"
+          },
+          { "from": "Spring Boot API", "to": "Redis", "kind": "request", "label": "GET product:7" },
+          {
+            "from": "Redis",
+            "to": "Spring Boot API",
+            "kind": "response",
+            "label": "cache miss (nil)"
+          },
+          {
+            "from": "Spring Boot API",
+            "to": "Product DB",
+            "kind": "request",
+            "label": "SELECT product 7 (example table products)"
+          },
+          {
+            "from": "Product DB",
+            "to": "Spring Boot API",
+            "kind": "response",
+            "label": "product row"
+          },
+          {
+            "from": "Spring Boot API",
+            "to": "Redis",
+            "kind": "request",
+            "label": "SET product:7 {product JSON} EX 300"
+          },
+          { "from": "Redis", "to": "Spring Boot API", "kind": "response", "label": "OK" },
+          {
+            "from": "Spring Boot API",
+            "to": "Client",
+            "kind": "response",
+            "label": "HTTP 200 product JSON"
+          }
+        ],
+        "failures": []
+      },
+      {
+        "name": "Cache hit",
+        "steps": [
+          {
+            "from": "Client",
+            "to": "Spring Boot API",
+            "kind": "request",
+            "label": "GET /api/products/7"
+          },
+          { "from": "Spring Boot API", "to": "Redis", "kind": "request", "label": "GET product:7" },
+          {
+            "from": "Redis",
+            "to": "Spring Boot API",
+            "kind": "response",
+            "label": "cache hit {product JSON}"
+          },
+          {
+            "from": "Spring Boot API",
+            "to": "Client",
+            "kind": "response",
+            "label": "HTTP 200 product JSON"
+          }
+        ],
+        "failures": []
+      }
+    ],
+    "monitors": []
+  }
+}

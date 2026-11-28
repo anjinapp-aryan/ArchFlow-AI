@@ -82,9 +82,17 @@ describe("instructions endpoint", () => {
     expect(r.headers.get("content-security-policy")).toContain("default-src 'none'");
     const text = await r.text();
     for (const k of Object.values(FAKE_KEYS)) expect(text).not.toContain(k);
-    const body = JSON.parse(text) as { scenario: unknown; instructions: string };
-    expect(body.scenario).toEqual(REDIS_SCENARIO);
+    const body = JSON.parse(text) as {
+      scenario: { title: string };
+      instructions: string;
+      meta: { promptVersion: string; scenarioId: string; provider: string };
+    };
+    expect(body.scenario.title).toBe(REDIS_SCENARIO.title);
     expect(body.instructions).toBe(REDIS_INSTRUCTIONS);
+    // provenance: prompt version, provider and a content-hash scenario id; never prompt text
+    expect(body.meta.promptVersion).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(body.meta.scenarioId).toMatch(/^sc-[0-9a-f]{16}$/);
+    expect(text).not.toContain("## Architecture rules");
   });
 
   it("refuses other origins, hosts, methods and content types", async () => {

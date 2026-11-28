@@ -49,6 +49,17 @@ export interface SequenceStep {
   /** Receiver: node id or label. */
   to: string;
   label?: string;
+  /**
+   * Asynchronous step (written with a dashed arrow): an event nobody waits for. When absent,
+   * the connector and component kinds decide, as in graph routing.
+   */
+  async?: boolean;
+  /**
+   * Named alternative path this step belongs to (e.g. "Cache hit"). Consecutive steps with the
+   * same name form one scenario section: its own flow, a caption when it starts, and its own
+   * unanswered calls. Sections play one after another on the shared components.
+   */
+  scenario?: string;
 }
 
 /** Packet kinds of ordered steps, each with its own shape so they never differ by colour alone. */
@@ -90,6 +101,8 @@ export interface FailureSpec {
   mode?: "timeout" | "error";
   /** Number of retries; the last one succeeds. Default 1. */
   retries?: number;
+  /** Only in this named scenario section of an ordered lifecycle (default: the first such call). */
+  scenario?: string;
 }
 
 export interface SynthesisOptions {
@@ -202,6 +215,8 @@ export const isQueueLike = (n: CanonicalNode): boolean =>
 const MAX_PACKETS = 1500;
 /** Stop adding traffic past this instant so the scenario stays within the 10-minute limit. */
 const TIME_CAP_MS = LIMITS.maxDurationMs - 120_000;
+/** Pause between two named scenario sections of an ordered lifecycle. */
+const SECTION_GAP_MS = 900;
 
 export function synthesizeScenario(
   input: CanonicalDocument,
@@ -282,7 +297,7 @@ export function synthesizeScenario(
             code: "synth.sequence_no_connector",
             message: `step ${i + 1}: no connector between "${byId.get(a)!.label}" and "${byId.get(b)!.label}"`,
           });
-        return { a: a!, b: b!, e: e!, label: st.label };
+        return { a: a!, b: b!, e: e!, label: st.label, async: st.async, scenario: st.scenario };
       })
     : undefined;
   if (errors.length > 0) return { ok: false, errors };
@@ -303,7 +318,11 @@ export function synthesizeScenario(
       nodes.find((n) => hops.has(n.id))?.id ??
       nodes[0]!.id;
 
-  const failures = new Map<string, { mode: "timeout" | "error"; retries: number; used: boolean }>();
+  /** Injected request failures, keyed `scenario|caller>callee` (scenario "" = any). */
+  const failures = new Map<
+    string,
+    { a: string; b: string; mode: "timeout" | "error"; retries: number; used: boolean }
+  >();
   const probeFailures = new Map<string, "timeout" | "error">();
   for (const f of options.failures ?? []) {
     const a = resolve(f.from, "failure caller");
@@ -320,7 +339,13 @@ export function synthesizeScenario(
       continue;
     }
     const retries = Math.max(1, Math.min(9, Math.floor(f.retries ?? 1)));
-    failures.set(`${a}>${b}`, { mode: f.mode ?? "timeout", retries, used: false });
+    failures.set(`${f.scenario ?? ""}|${a}>${b}`, {
+      a,
+      b,
+      mode: f.mode ?? "timeout",
+      retries,
+      used: false,
+    });
   }
   if (errors.length > 0) return { ok: false, errors };
 
@@ -595,8 +620,10 @@ export function synthesizeScenario(
     e: CanonicalEdge,
     t: number,
     flow: string,
+    scenario = "",
   ): { attemptStart: number; previous: PacketEvent | undefined } => {
-    const fail = failures.get(`${a}>${b}`);
+    const scoped = scenario ? failures.get(`${scenario}|${a}>${b}`) : undefined;
+    const fail = scoped && !scoped.used ? scoped : failures.get(`|${a}>${b}`);
     let attemptStart = t;
     let previous: PacketEvent | undefined;
     if (fail && !fail.used) {
@@ -659,11 +686,11 @@ export function synthesizeScenario(
    * failed attempts), in order, on the connector between its components. Returns when the last
    * one has arrived.
    */
-  const playSequence = (t0: number, flow: string): number => {
+  const playSequence = (t0: number, rootFlow: string): number => {
     /** Unanswered calls per direction `a>b`, most recent last. */
     const open = new Map<string, PacketEvent[]>();
-    const kindOf = (a: string, b: string, e: CanonicalEdge, reply: boolean): StepKind => {
-      if (isAsync(a, b, e)) return "message";
+    const kindOf = (async: boolean, a: string, b: string, reply: boolean): StepKind => {
+      if (async) return "message";
       const from = byId.get(a)!;
       if (reply)
         return from.kind === "cache"
@@ -673,19 +700,29 @@ export function synthesizeScenario(
             : "response";
       return byId.get(b)!.kind === "cache" ? "cache" : "request";
     };
-    const busy: [string, number, number][] = [];
+    const busy: [string, number, number, string][] = [];
     let cur = t0;
-    for (const { a, b, e, label } of sequence!) {
+    let flow = rootFlow;
+    let section: string | undefined;
+    for (const { a, b, e, label, async: written, scenario } of sequence!) {
       if (packetCount > MAX_PACKETS || cur > TIME_CAP_MS) {
         truncated = true;
         break;
       }
-      const async = isAsync(a, b, e);
+      if (scenario !== undefined && scenario !== section) {
+        // a new named path: its own flow and caption; calls of the previous one are closed
+        if (section !== undefined || cur > t0) cur += SECTION_GAP_MS;
+        section = scenario;
+        flow = newFlow(scenario);
+        open.clear();
+        note(scenario.slice(0, 500), cur, 1600, flow, byId.get(a));
+      }
+      const async = written ?? isAsync(a, b, e);
       const answers = async ? undefined : open.get(`${b}>${a}`)?.pop();
-      const kind = kindOf(a, b, e, answers !== undefined);
+      const kind = kindOf(async, a, b, answers !== undefined);
       const { attemptStart, previous } = answers
         ? { attemptStart: cur, previous: undefined }
-        : failedAttempts(a, b, e, cur, flow);
+        : failedAttempts(a, b, e, cur, flow, section);
       const p = packet({
         t: attemptStart,
         from: a,
@@ -708,11 +745,11 @@ export function synthesizeScenario(
       reached.add(b);
       const arrive = p.t + packetMs;
       // the receiver works on it (the entry only receives its answer: it ends with success)
-      if (b !== entry) busy.push([b, arrive, arrive + gapMs + packetMs / 2]);
+      if (b !== entry) busy.push([b, arrive, arrive + gapMs + packetMs / 2, flow]);
       cur = arrive + gapMs;
     }
     // after the loop: `active` leaves out the warnings of failed attempts recorded meanwhile
-    for (const [n, t1, t2] of busy) active(n, t1, t2, flow);
+    for (const [n, t1, t2, f] of busy) active(n, t1, t2, f);
     return cur;
   };
 
@@ -913,9 +950,8 @@ export function synthesizeScenario(
     if (retried.length > 0)
       parts.push(
         retried
-          .map(([k, f]) => {
-            const [a, b] = k.split(">");
-            return `${byId.get(a!)!.label} → ${byId.get(b!)!.label}: ${f.mode}, recovered after ${f.retries} retr${f.retries === 1 ? "y" : "ies"}`;
+          .map(([, f]) => {
+            return `${byId.get(f.a)!.label} → ${byId.get(f.b)!.label}: ${f.mode}, recovered after ${f.retries} retr${f.retries === 1 ? "y" : "ies"}`;
           })
           .join("; "),
       );

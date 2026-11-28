@@ -1,0 +1,100 @@
+#!/usr/bin/env node
+// Records the versions and SHA-256 of the LLM prompt library in
+// packages/llm-instructions/prompts/versions/prompt-manifest.json.
+//
+//   node scripts/prompt-manifest.mjs --check
+//       exit 1 when a prompt file differs from the manifest (CI runs the same check as a test)
+//   node scripts/prompt-manifest.mjs --write --prompt-version 1.1.0 --notes "what changed"
+//       record changed files. Every changed file must carry a new `version` (front matter for
+//       Markdown, the `version` field for examples), and the master prompt version must grow.
+//
+// After a change run `npm test`: the evaluation suite runs against the new prompt version.
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { parseArgs } from "node:util";
+import {
+  MANIFEST_PATH,
+  PROMPTS_DIR,
+  parsePromptFile,
+  promptHash,
+} from "../packages/llm-instructions/src/prompts.ts";
+
+const { values } = parseArgs({
+  options: {
+    check: { type: "boolean" },
+    write: { type: "boolean" },
+    "prompt-version": { type: "string" },
+    notes: { type: "string" },
+  },
+});
+
+const manifestFile = join(PROMPTS_DIR, MANIFEST_PATH);
+const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
+const semver = (v) => v.split(".").map(Number);
+const newer = (a, b) => {
+  const [x, y] = [semver(a), semver(b)];
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+};
+
+/** Every prompt file on disk with its version and hash. */
+function scan() {
+  const out = {};
+  for (const dir of ["core", "domains", "examples"])
+    for (const f of readdirSync(join(PROMPTS_DIR, dir)).sort()) {
+      const path = `${dir}/${f}`;
+      const text = readFileSync(join(PROMPTS_DIR, path), "utf8");
+      const version = f.endsWith(".json")
+        ? JSON.parse(text).version
+        : parsePromptFile(path, text).version;
+      out[path] = { version, sha256: promptHash(text) };
+    }
+  return out;
+}
+
+const files = scan();
+const changed = [];
+const problems = [];
+for (const [path, now] of Object.entries(files)) {
+  const was = manifest.files[path];
+  if (!was) changed.push(`${path}: new (${now.version})`);
+  else if (was.sha256 !== now.sha256) {
+    if (!newer(now.version, was.version))
+      problems.push(`${path}: text changed but version is still ${now.version}; raise it`);
+    changed.push(`${path}: ${was.version} -> ${now.version}`);
+  }
+}
+for (const path of Object.keys(manifest.files)) if (!files[path]) changed.push(`${path}: removed`);
+
+const rel = relative(process.cwd(), manifestFile);
+if (values.check || !values.write) {
+  if (!changed.length) {
+    console.log(`prompt manifest up to date (prompt ${manifest.promptVersion})`);
+    process.exit(0);
+  }
+  console.error(`${rel} is out of date:\n  ${[...changed, ...problems].join("\n  ")}`);
+  process.exit(1);
+}
+
+if (!changed.length) {
+  console.log("nothing changed");
+  process.exit(0);
+}
+const next = values["prompt-version"];
+if (!next || !/^\d+\.\d+\.\d+$/.test(next) || !newer(next, manifest.promptVersion))
+  problems.push(`pass --prompt-version greater than ${manifest.promptVersion}`);
+if (!values.notes) problems.push('pass --notes "what changed"');
+if (problems.length) {
+  console.error(problems.join("\n"));
+  process.exit(1);
+}
+manifest.promptVersion = next;
+manifest.files = files;
+manifest.history.unshift({
+  promptVersion: next,
+  date: new Date().toISOString().slice(0, 10),
+  outputSchema: manifest.outputSchema,
+  notes: values.notes,
+});
+writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
+console.log(`prompt ${next} recorded:\n  ${changed.join("\n  ")}`);

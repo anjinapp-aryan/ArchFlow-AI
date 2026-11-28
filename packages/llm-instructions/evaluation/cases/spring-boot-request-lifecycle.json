@@ -1,0 +1,117 @@
+{
+  "id": "spring-boot-request-lifecycle",
+  "version": "1.0.1",
+  "question": "Walk through the Spring Boot request lifecycle for GET /api/orders/42.",
+  "expect": {
+    "domains": ["spring-boot"],
+    "roles": {
+      "client": ["client", "browser", "user"],
+      "tomcat": ["tomcat", "servlet container", "web server"],
+      "filter": ["filter", "security"],
+      "dispatcher": ["dispatcherservlet", "dispatcher"],
+      "controller": ["controller"],
+      "repository": ["repository", "jpa", "dao"],
+      "db": ["postgres", "postgresql", "mysql", "database", "db"],
+      "service": ["service"]
+    },
+    "requiredRoles": ["client", "dispatcher", "controller", "service", "repository", "db"],
+    "closed": true,
+    "scenarios": [
+      {
+        "name": [],
+        "steps": [
+          {
+            "from": "client",
+            "to": ["tomcat", "filter", "dispatcher"],
+            "kind": ["request"],
+            "label": ["get"]
+          },
+          { "from": "dispatcher", "to": "controller", "kind": ["request"] },
+          { "from": "controller", "to": "service", "kind": ["request"] },
+          { "from": "service", "to": "repository", "kind": ["request"] },
+          { "from": "repository", "to": "db", "kind": ["request"], "label": ["select"] },
+          { "from": "db", "to": "repository", "kind": ["response"] },
+          { "from": "repository", "to": "service", "kind": ["response"] },
+          { "from": "service", "to": "controller", "kind": ["response"] },
+          { "from": "controller", "to": "dispatcher", "kind": ["response"] },
+          {
+            "from": ["tomcat", "filter", "dispatcher"],
+            "to": "client",
+            "kind": ["response"],
+            "label": ["200"]
+          }
+        ]
+      }
+    ]
+  },
+  "reference": {
+    "title": "Spring Boot Request Lifecycle",
+    "request": "GET /api/orders/42",
+    "scenarios": [
+      {
+        "name": "GET order 42",
+        "steps": [
+          { "from": "Client", "to": "Tomcat", "kind": "request", "label": "GET /api/orders/42" },
+          { "from": "Tomcat", "to": "DispatcherServlet", "kind": "request", "label": "doDispatch" },
+          {
+            "from": "DispatcherServlet",
+            "to": "Order Controller",
+            "kind": "request",
+            "label": "getOrder(42) via HandlerMapping"
+          },
+          {
+            "from": "Order Controller",
+            "to": "Order Service",
+            "kind": "request",
+            "label": "findOrder(42)"
+          },
+          {
+            "from": "Order Service",
+            "to": "Order Repository",
+            "kind": "request",
+            "label": "findById(42)"
+          },
+          {
+            "from": "Order Repository",
+            "to": "Orders DB",
+            "kind": "request",
+            "label": "SELECT orders WHERE id=42"
+          },
+          {
+            "from": "Orders DB",
+            "to": "Order Repository",
+            "kind": "response",
+            "label": "order row"
+          },
+          {
+            "from": "Order Repository",
+            "to": "Order Service",
+            "kind": "response",
+            "label": "Order entity"
+          },
+          {
+            "from": "Order Service",
+            "to": "Order Controller",
+            "kind": "response",
+            "label": "OrderDto"
+          },
+          {
+            "from": "Order Controller",
+            "to": "DispatcherServlet",
+            "kind": "response",
+            "label": "ResponseEntity 200"
+          },
+          {
+            "from": "DispatcherServlet",
+            "to": "Tomcat",
+            "kind": "response",
+            "label": "JSON body via Jackson"
+          },
+          { "from": "Tomcat", "to": "Client", "kind": "response", "label": "HTTP 200 OK" }
+        ],
+        "failures": []
+      }
+    ],
+    "monitors": []
+  }
+}

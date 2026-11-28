@@ -1,0 +1,67 @@
+{
+  "id": "kafka-payment-events",
+  "version": "1.0.0",
+  "domains": ["kafka", "microservices"],
+  "question": "How does a payment service publish events to Kafka for a notification service?",
+  "reply": {
+    "title": "Payment Events over Kafka",
+    "request": "POST /api/payments",
+    "scenarios": [
+      {
+        "name": "Payment event",
+        "steps": [
+          {
+            "from": "Client",
+            "to": "Payment Service",
+            "kind": "request",
+            "label": "POST /api/payments"
+          },
+          {
+            "from": "Payment Service",
+            "to": "Payments DB",
+            "kind": "request",
+            "label": "INSERT payments"
+          },
+          {
+            "from": "Payments DB",
+            "to": "Payment Service",
+            "kind": "response",
+            "label": "INSERT 1"
+          },
+          {
+            "from": "Payment Service",
+            "to": "Kafka",
+            "kind": "async",
+            "label": "PaymentCompleted to payments"
+          },
+          {
+            "from": "Payment Service",
+            "to": "Client",
+            "kind": "response",
+            "label": "HTTP 201 Created"
+          },
+          {
+            "from": "Kafka",
+            "to": "Notification Service",
+            "kind": "async",
+            "label": "PaymentCompleted"
+          },
+          {
+            "from": "Notification Service",
+            "to": "Email Provider",
+            "kind": "request",
+            "label": "send receipt email"
+          },
+          {
+            "from": "Email Provider",
+            "to": "Notification Service",
+            "kind": "response",
+            "label": "202 Accepted"
+          }
+        ],
+        "failures": []
+      }
+    ],
+    "monitors": []
+  }
+}

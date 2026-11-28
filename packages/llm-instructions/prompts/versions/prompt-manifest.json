@@ -1,0 +1,105 @@
+{
+  "promptVersion": "1.4.0",
+  "outputSchema": "archflow.instructions/2",
+  "generation": {
+    "temperature": 0,
+    "maxOutputTokens": 4000
+  },
+  "selection": {
+    "maxDomains": 3,
+    "maxExamples": 2
+  },
+  "core": ["core/system-prompt.md", "core/architecture-rules.md", "core/animation-rules.md"],
+  "files": {
+    "core/animation-rules.md": {
+      "version": "1.0.0",
+      "sha256": "ac953683300686d4b9875c34d6b80a95ee1db6323d00134efa228cd394fbaf58"
+    },
+    "core/architecture-rules.md": {
+      "version": "1.1.0",
+      "sha256": "34afda7a4c6a7360a9e2d371c5df966c1cc0a76ad7e2e2118454ee0d27b3901e"
+    },
+    "core/system-prompt.md": {
+      "version": "1.0.0",
+      "sha256": "132f28fa25e65dda037ab696f7d39a0be845830db1c28cd1921af8c3455fdd83"
+    },
+    "domains/aws.md": {
+      "version": "1.1.0",
+      "sha256": "b6fdbaf854c4acadf26d3a27e746ed4efcd975be719d46ffea3e5828dac97800"
+    },
+    "domains/databases.md": {
+      "version": "1.0.0",
+      "sha256": "c40d96bd34fe49a1cca16a80822565993b0e0d62335b600142b2021a24d7af51"
+    },
+    "domains/kafka.md": {
+      "version": "1.2.0",
+      "sha256": "4b9532784aef337e7fd793a17a8a64a5d9d8dfee7412145ebd38c60568ac53ab"
+    },
+    "domains/microservices.md": {
+      "version": "1.1.0",
+      "sha256": "d2f064e43346eb39e05518e0031ffa0f0231dc615ea38524cf63c6d35917c7a8"
+    },
+    "domains/redis.md": {
+      "version": "1.1.0",
+      "sha256": "01bb2b3b78da96ea8ed6fc68f01526a75a90ec381aa31ed3e62b61c08a074c04"
+    },
+    "domains/spring-boot.md": {
+      "version": "1.1.0",
+      "sha256": "74280f13ce1b3c1167e4dea09585f7185f093d79f08af6784381cae874fd211b"
+    },
+    "examples/aws-alb-path-routing.json": {
+      "version": "1.0.0",
+      "sha256": "8882471071f3b2c4b8e5f22e7ddd25d53e0ccdd8acb3eb84361f6823313711c3"
+    },
+    "examples/kafka-payment-events.json": {
+      "version": "1.0.0",
+      "sha256": "27d66a34d9a86e20d1f7a9876f4e205eb7367a029ca2e4ed2eeae87301e58fae"
+    },
+    "examples/microservices-sync-retry.json": {
+      "version": "1.0.0",
+      "sha256": "fb36d24fbe4a0e0cd1b8ef2aaa0c6912cc21c3dbfd54696fc851efbcec866325"
+    },
+    "examples/redis-spring-boot-cache-aside.json": {
+      "version": "1.1.0",
+      "sha256": "ac5968831d54e632606ca3e11d404af8e7ccbbd0864cdf27616f6b69858bda74"
+    }
+  },
+  "history": [
+    {
+      "promptVersion": "1.4.0",
+      "date": "2026-11-28",
+      "outputSchema": "archflow.instructions/2",
+      "notes": "Redis guidance 1.1.0 and its golden example 1.1.0: complete commands (SET key value EX seconds, values as meaningful placeholders), cache hit names the cached value, every Redis reply animated including the OK acknowledgement, hit and miss strictly separate (no database or cache write on a hit), table names illustrative and stated as such."
+    },
+    {
+      "promptVersion": "1.3.0",
+      "date": "2026-11-28",
+      "outputSchema": "archflow.instructions/2",
+      "notes": "Live evaluation of 1.2.0 (rebalance 0.82): the leader is one of the existing members, one JoinGroup and SyncGroup per member, Fetch is a request answered with records."
+    },
+    {
+      "promptVersion": "1.2.0",
+      "date": "2026-11-28",
+      "outputSchema": "archflow.instructions/2",
+      "notes": "Live evaluation of 1.1.0 (5/6): the rebalance reply mixed async and sync between a consumer and the coordinator. Kafka guidance now states every rebalance message is a consumer request answered by the coordinator."
+    },
+    {
+      "promptVersion": "1.1.0",
+      "date": "2026-11-28",
+      "outputSchema": "archflow.instructions/2",
+      "notes": "After the first live evaluation (4/6): no placeholder service names; lifecycle questions show Spring internals; ALB priority routing shows two overlapping rules plus the default; microservices comparisons use a concrete example."
+    },
+    {
+      "promptVersion": "1.0.0",
+      "date": "2026-11-28",
+      "outputSchema": "archflow.instructions/2",
+      "notes": "Versioned prompt library: master prompt, architecture and animation rules, six domain guides selected by keyword, four golden examples. Named scenarios, step kinds (request, response, async), failures and health checks."
+    },
+    {
+      "promptVersion": "0.1.0",
+      "date": "2026-11-28",
+      "outputSchema": "archflow.instructions/1",
+      "notes": "Single inline SYSTEM_PROMPT in client.ts (commit b2cfef1) with one Redis example; replies {title, request, steps}. Replies of this shape are still accepted and render the same instructions."
+    }
+  ]
+}

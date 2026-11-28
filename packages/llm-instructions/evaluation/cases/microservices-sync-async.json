@@ -1,0 +1,100 @@
+{
+  "id": "microservices-sync-async",
+  "version": "1.0.0",
+  "question": "Compare synchronous and asynchronous communication between microservices.",
+  "expect": {
+    "domains": ["microservices"],
+    "roles": {
+      "client": ["client", "user", "browser"],
+      "gateway": ["gateway"],
+      "broker": ["kafka", "rabbitmq", "broker", "queue", "event bus", "sns", "sqs"],
+      "caller": ["order", "checkout"],
+      "consumer": ["notification", "shipping", "email", "analytics"],
+      "callee": ["payment", "inventory", "customer", "user service", "pricing"]
+    },
+    "requiredRoles": ["caller", "callee", "broker", "consumer"],
+    "closed": false,
+    "scenarios": [
+      {
+        "name": ["async", "asynchronous", "event"],
+        "steps": [
+          { "from": "caller", "to": "broker", "kind": ["async"] },
+          { "from": "broker", "to": "consumer", "kind": ["async"] }
+        ],
+        "require": [{ "from": "caller", "to": "client", "kind": ["response"] }],
+        "forbid": [{ "from": "consumer", "to": "caller" }]
+      },
+      {
+        "name": ["sync", "synchronous"],
+        "steps": [
+          { "from": "caller", "to": "callee", "kind": ["request"] },
+          { "from": "callee", "to": "caller", "kind": ["response"] }
+        ],
+        "forbid": [{ "touches": "broker" }]
+      }
+    ]
+  },
+  "reference": {
+    "title": "Synchronous vs Asynchronous Microservices",
+    "request": "POST /orders",
+    "scenarios": [
+      {
+        "name": "Synchronous call",
+        "steps": [
+          { "from": "Client", "to": "Order Service", "kind": "request", "label": "POST /orders" },
+          {
+            "from": "Order Service",
+            "to": "Payment Service",
+            "kind": "request",
+            "label": "POST /payments"
+          },
+          {
+            "from": "Payment Service",
+            "to": "Order Service",
+            "kind": "response",
+            "label": "HTTP 201 payment approved"
+          },
+          {
+            "from": "Order Service",
+            "to": "Client",
+            "kind": "response",
+            "label": "HTTP 201 order created"
+          }
+        ],
+        "failures": []
+      },
+      {
+        "name": "Asynchronous event",
+        "steps": [
+          { "from": "Client", "to": "Order Service", "kind": "request", "label": "POST /orders" },
+          {
+            "from": "Order Service",
+            "to": "Message Broker",
+            "kind": "async",
+            "label": "OrderPlaced"
+          },
+          {
+            "from": "Order Service",
+            "to": "Client",
+            "kind": "response",
+            "label": "HTTP 202 Accepted"
+          },
+          {
+            "from": "Message Broker",
+            "to": "Shipping Service",
+            "kind": "async",
+            "label": "OrderPlaced"
+          },
+          {
+            "from": "Message Broker",
+            "to": "Notification Service",
+            "kind": "async",
+            "label": "OrderPlaced"
+          }
+        ],
+        "failures": []
+      }
+    ],
+    "monitors": []
+  }
+}

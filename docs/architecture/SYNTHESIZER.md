@@ -81,6 +81,18 @@ A step that travels back to a component with an unanswered call on that connecto
 
 A packet carries its own label unless the connector already shows that same text. `fail:` lines still apply: the failed attempts and the retry play at that step, and the following steps move later. Health checks (`monitor:`) keep their own flows and do not move request steps. Descriptions without replies or repeated calls (the ALB, linear and order-flow fixtures, for example) keep graph routing unchanged.
 
+#### Named scenarios
+
+`scenario: Cache hit` starts a named alternative path. The lines after it, up to the next `scenario:`, are its ordered steps, and a description with a `scenario:` line is always an ordered lifecycle.
+
+- **Shared diagram:** scenarios share the same components and connectors and play one after another, with a short pause between them.
+- **Own flow and caption:** each scenario gets its own flow (labelled with its name) and a caption when it starts. Unanswered calls are not carried over from one scenario to the next.
+- **Scoped failures:** a `fail:` line inside a scenario applies to that scenario only.
+- **Sync or async:** in an ordered lifecycle a step is asynchronous exactly when it is written with a dashed arrow (`A ..> B`). Component kinds do not decide it: a Kafka poll written `Consumer -> Kafka` is a request with a response.
+- **Health-check-like labels:** a written step labelled like a health check (a Kafka `Heartbeat`) stays traffic. Label-based health-check inference applies only to graph descriptions.
+
+This is the format "Convert to Instructions" produces (see `PROMPTS.md`).
+
 ## 3. Benchmark (master prompt P1.5)
 
 Inputs:
