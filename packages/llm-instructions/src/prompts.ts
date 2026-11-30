@@ -21,9 +21,18 @@ import { fileURLToPath } from "node:url";
  * generated scenario can be traced to the exact prompt text that produced it.
  *
  * Server side only: reads files with node:fs. Never import from the browser bundle.
+ * The Cloudflare Worker (`apps/worker`) has no project files at run time: its build loads the
+ * library here, in Node, and embeds the result, which the Worker passes as `library`.
  */
 
-export const PROMPTS_DIR = fileURLToPath(new URL("../prompts/", import.meta.url));
+/** The prompts directory next to this package (empty where modules have no file URL). */
+export const PROMPTS_DIR = ((): string => {
+  try {
+    return fileURLToPath(new URL("../prompts/", import.meta.url));
+  } catch {
+    return "";
+  }
+})();
 export const MANIFEST_PATH = "versions/prompt-manifest.json";
 
 export interface PromptDoc {

@@ -24,3 +24,6 @@ research/spikes/*/node_modules/
 .env
 .env.*
 !.env.example
+# local Worker secrets for `wrangler dev`
+.dev.vars
+.dev.vars.*

@@ -1,0 +1,13 @@
+{
+  "name": "@archflow/worker",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@archflow/llm-instructions": "0.1.0"
+  }
+}

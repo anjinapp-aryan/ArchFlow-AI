@@ -7,7 +7,7 @@
 // process (names and numbers only).
 // It also serves `POST /api/instructions` (one line -> architecture instructions through the LLM
 // provider configured in ArchFlow's own `.env.local`). The provider call and its key stay in this
-// process; the static production build has no such endpoint and the page says so.
+// process. In production the same handler runs in the Cloudflare Worker (apps/worker).
 import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";

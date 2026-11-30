@@ -1,10 +1,15 @@
 #!/usr/bin/env node
 /**
- * Guarded deployment of the ArchFlow web app to Cloudflare Workers Static Assets.
+ * Guarded deployment of the ArchFlow web app to Cloudflare Workers: the static site
+ * (apps/web/dist, Static Assets) and the small API Worker (apps/worker/dist, POST
+ * /api/instructions).
  *
- *   npm run deploy               build apps/web/dist, then `wrangler deploy`
+ *   npm run deploy               build apps/web/dist and the Worker, then `wrangler deploy`
  *   npm run deploy -- --dry-run  build and validate the upload without publishing anything
  *   npm run deploy -- --skip-build  deploy the existing apps/web/dist (used by CI)
+ *
+ * The Worker bundle is always rebuilt here (it needs no engine and takes about a second), so
+ * the deployed Worker always matches the checked-out prompt library and code.
  *
  * GitHub Actions deploys main through this script (job "deploy" in .github/workflows/ci.yml).
  * Do not use Cloudflare's own Git integration (Workers Builds): it cannot build the WASM engine,
@@ -84,6 +89,7 @@ if (skipBuild) {
   if (!existsSync(resolve(root, "apps/web/dist/index.html")))
     fail("--skip-build given but apps/web/dist/index.html does not exist.");
 } else run("web build", spawnSync(process.execPath, [resolve(root, "apps/web/build.mjs")], opts));
+run("worker build", spawnSync(process.execPath, [resolve(root, "apps/worker/build.mjs")], opts));
 // npx is a .cmd shim on Windows, so it needs a shell; the command is a constant string
 const deployCmd = `npx --yes ${WRANGLER} deploy${dryRun ? " --dry-run" : ""}`;
 const out = run(deployCmd, spawnSync(deployCmd, { ...opts, shell: true }));

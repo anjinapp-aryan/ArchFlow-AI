@@ -57,19 +57,19 @@ The build:
   - Labels are drawn on canvas as text, never inserted as HTML.
 - **Privacy:** no analytics, no cookies, no storage, no network requests after the page loads. The only exception is "Convert to Instructions" (below): when the user clicks it, the typed line is sent to the page's own origin, never anywhere else.
 
-## One line to instructions (AI, local server only)
+## One line to instructions (AI)
 
 "Convert to Instructions" turns one line ("Explain how Redis cache works with Spring Boot.") into editable instructions in the Describe syntax (`title:`, `request:`, `A -> B : label`). The user edits them and clicks "Generate Diagram"; from there the normal parser, canonical validator, synthesizer and renderer do all the work.
 
-- The LLM call is server-side: `POST /api/instructions` in `scripts/serve-web.mjs`, implemented in `packages/llm-instructions` (never imported by the browser bundle). Providers are OpenAI-compatible Chat Completions endpoints (Gemini, Groq, NVIDIA), tried in `LLM_PROVIDER_ORDER`, one attempt each, with a per-attempt timeout (`ARCHFLOW_LLM_TIMEOUT_MS`, default 30 s).
+- The LLM call is server-side: `POST /api/instructions`, served locally by `scripts/serve-web.mjs` and in production by the Cloudflare Worker `apps/worker` (same `handleInstructionsRequest`), implemented in `packages/llm-instructions` (never imported by the browser bundle). Providers are OpenAI-compatible Chat Completions endpoints (Gemini, Groq, NVIDIA), tried in `LLM_PROVIDER_ORDER`, one attempt each, with a per-attempt timeout (`ARCHFLOW_LLM_TIMEOUT_MS`, default 30 s).
 - Configuration lives in ArchFlow's own git-ignored `.env.local` at the repository root (template: `.env.example`); real environment variables override it. Keys only ever appear in the outgoing provider request's `Authorization` header.
 - The request is composed from the versioned prompt library in `packages/llm-instructions/prompts/`: core rules, only the domain guidance the question needs, and matching golden examples (see `PROMPTS.md`).
 - The reply is untrusted. It must be a closed JSON object in schema `archflow.instructions/2` (named scenarios, steps marked request, response or async, optional failures and health checks), checked with Zod and semantic rules by `validateScenario` before it is rendered as instructions. The legacy `{title, request, steps}` shape is still accepted.
 - The response to the browser is built from an allow-list of fields: scenario, instructions, provider id, model name, attempts, progress, and `meta` (prompt, domain and schema versions, provider, model, time, scenario id).
-- The endpoint accepts only same-host, same-origin `application/json` POSTs of at most 4 KB, one conversion at a time and at most 30 per 10 minutes.
+- The endpoint accepts only same-host, same-origin `application/json` POSTs of at most 4 KB. Locally: one conversion at a time and at most 30 per 10 minutes. In production: at most 5 per minute per client IP and 30 per minute for the whole site (Workers Rate Limiting bindings), and `/api/instructions/stats` does not exist.
 - An empty editor is filled directly. If the editor already has content, the result waits in a preview with Replace and Cancel; nothing the user wrote is overwritten without Replace.
 - Progress: the status counts seconds while the server works. The reply lists every provider attempt (provider, model, outcome, milliseconds), and the status names any fallback ("gemini: timed out after 30 s; groq: answered in 1.2 s"). `GET /api/instructions/stats` reports per-provider attempts, success rate and latency for the running server process. The server log has one line per conversion with the same timings. None of these include prompts, replies or credentials.
-- The production deployment is static and has no such endpoint; the page then says AI conversion needs the local server. Instructions can always be written by hand.
+- In production the provider keys are Worker secrets (`GEMINI_API_KEY`, `GROQ_API_KEY`, `NVIDIA_API_KEY`); without any key the endpoint answers 503 and the page says AI conversion is not configured. Where there is no endpoint at all (another static host), the page says AI conversion needs the local server. Instructions can always be written by hand. See `docs/deployment/PRODUCTION_LLM_AUDIT.md`.
 - Tests mock the provider (`packages/llm-instructions/test`, `apps/web/test/ai*.test.ts`); CI never calls a paid API.
 
 ## Tests

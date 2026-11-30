@@ -32,6 +32,7 @@
     "importers:report": "node scripts/importers-report.mjs",
     "demos": "node scripts/make-demos.mjs",
     "web:build": "node apps/web/build.mjs",
+    "worker:build": "node apps/worker/build.mjs",
     "deploy": "node scripts/deploy-web.mjs",
     "web:serve": "node scripts/serve-web.mjs"
   },

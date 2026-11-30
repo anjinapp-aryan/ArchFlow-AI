@@ -75,19 +75,20 @@ Inspection of the current account on 2026-11-27 (read-only API calls):
 
 **Do not change the shared account's subdomain.** ArchFlow moves to its own account instead.
 
-The ArchFlow Worker has nothing else to migrate:
+Everything the ArchFlow Worker needs is in `wrangler.jsonc`, except the provider keys:
 
-- no bindings;
-- no secrets;
-- no environment variables;
+- the static assets (`apps/web/dist` plus `_headers`) and the API script (`apps/worker/dist`);
+- non-secret `vars` and two Rate Limiting bindings, all in `wrangler.jsonc`;
+- three Worker secrets for "Convert to Instructions", set by the owner (see [PRODUCTION_LLM_AUDIT.md](../deployment/PRODUCTION_LLM_AUDIT.md));
 - no routes or custom domains;
 - no KV, D1 or R2.
 
-It is static assets only: `apps/web/dist` plus `_headers`, configured entirely by `wrangler.jsonc`.
-
 ## What is deployed
 
-`apps/web/dist` only: static files, no Worker script. Static asset requests are free and unlimited on the free plan. The largest file is 0.4 MB; the limit is 25 MiB.
+- `apps/web/dist`: static files. Static asset requests are free and unlimited on the free plan. The largest file is 0.4 MB; the limit is 25 MiB.
+- `apps/worker/dist/index.js`: the API Worker for `POST /api/instructions`, with the prompt library embedded (built by `npm run worker:build`, which `npm run deploy` always runs). `run_worker_first: ["/api/*"]` means only API requests run it; every other request is still served directly from the static assets, so it costs nothing extra.
+
+The Worker sets its own headers on API responses (`no-store`, `nosniff`, `default-src 'none'`); `_headers` applies to asset responses only.
 
 Security and caching headers come from `apps/web/dist/_headers`, which `npm run web:build` writes:
 
@@ -113,7 +114,7 @@ Security and caching headers come from `apps/web/dist/_headers`, which `npm run 
 - It runs the exact wrangler version 4.168.0.
 - It refuses to run when the `name` is not `app`, when `account_id` is missing, or when `account_id` is the shared account.
 - After a real deploy, it exits with code 2 if wrangler did not report `https://app.archflow-ai.workers.dev`.
-- `--dry-run` validates the build and upload without publishing.
+- `--dry-run` validates the build and upload without publishing. CI runs `npm run deploy -- --skip-build --dry-run` on every push (engine job, ubuntu).
 - `--skip-build` deploys the existing `dist`.
 - For a manual deploy from a PC, wrangler must be logged in to the dedicated account (`npx wrangler login`, then `npx wrangler whoami` lists it), or `CLOUDFLARE_API_TOKEN` must be set.
 

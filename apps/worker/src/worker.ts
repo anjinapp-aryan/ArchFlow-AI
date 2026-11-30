@@ -1,0 +1,185 @@
+import {
+  PROMPT_LIMITS,
+  handleInstructionsRequest,
+  readLlmConfig,
+  type ConfigResult,
+  type FetchLike,
+  type PromptLibrary,
+} from "@archflow/llm-instructions";
+
+/**
+ * The production Cloudflare Worker. Everything except `/api/*` is the static site and goes
+ * straight to Workers Static Assets (wrangler.jsonc routes only `/api/*` here first; anything
+ * else that reaches this script is handed to the assets binding unchanged).
+ *
+ * `POST /api/instructions` is the same endpoint as the local server's (scripts/serve-web.mjs):
+ * request checks here, then `handleInstructionsRequest` from @archflow/llm-instructions does
+ * the work (prompt limits, prompt library, Gemini -> Groq -> NVIDIA failover, reply schema,
+ * redaction). Nothing about the LLM is implemented twice.
+ *
+ * Abuse protection, in order, all before any provider is called:
+ *   1. method, path, Host and Origin (must be the site itself; Sec-Fetch-Site same-origin)
+ *   2. application/json only (forces a CORS preflight from other sites, never answered)
+ *   3. per-client-IP and site-wide rate limits (Workers Rate Limiting bindings); the endpoint
+ *      refuses to run without them (fails closed)
+ *   4. a 4 KB body cap enforced while reading, then the package's own 3-300 character rule
+ * Provider keys are Worker secrets; responses carry an allow-listed body only.
+ */
+
+/** Cloudflare Workers Rate Limiting binding (the part used here). */
+export interface RateLimiter {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
+}
+
+export interface WorkerEnv {
+  /** Workers Static Assets binding (`assets.binding` in wrangler.jsonc). */
+  ASSETS: { fetch(request: Request): Promise<Response> };
+  /** Per client IP (wrangler.jsonc `ratelimits`). */
+  AI_IP_LIMIT?: RateLimiter;
+  /** Whole site, one shared key. */
+  AI_GLOBAL_LIMIT?: RateLimiter;
+  /** e.g. https://app.archflow-ai.workers.dev: the only origin allowed to call the API. */
+  ARCHFLOW_ALLOWED_ORIGIN?: string;
+  /** LLM_PROVIDER, LLM_PROVIDER_ORDER, *_MODEL (vars) and *_API_KEY (secrets), as strings. */
+  [name: string]: unknown;
+}
+
+export interface WorkerOptions {
+  /** The prompt library, embedded at build time (no file system in a Worker). */
+  library: PromptLibrary;
+  /** Provider fetch; tests inject a mock so no paid API is ever called. */
+  fetch?: FetchLike;
+  /** One line per conversion: outcome and timing only. */
+  log?: (line: string) => void;
+}
+
+export const API_PATH = "/api/instructions";
+
+const NOT_CONFIGURED =
+  "AI conversion is not configured on this site yet. You can still write the instructions by hand.";
+
+const API_HEADERS: Record<string, string> = {
+  "Content-Type": "application/json; charset=utf-8",
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+  "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+  "Referrer-Policy": "no-referrer",
+  "X-Frame-Options": "DENY",
+  "Cross-Origin-Resource-Policy": "same-origin",
+};
+
+function json(status: number, body: unknown, extra: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), { status, headers: { ...API_HEADERS, ...extra } });
+}
+const refuse = (status: number, code: string, message: string, extra?: Record<string, string>) =>
+  json(status, { ok: false, code, message }, extra);
+
+/** Only string values: vars and secrets. Bindings (objects) are never passed to the config. */
+function stringEnv(env: WorkerEnv): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) if (typeof v === "string") out[k] = v;
+  return out;
+}
+
+/** The body as text, or undefined when it exceeds `max` bytes (stops reading at the cap). */
+async function readCapped(request: Request, max: number): Promise<string | undefined> {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      return undefined;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}
+
+async function instructions(
+  request: Request,
+  env: WorkerEnv,
+  options: WorkerOptions,
+): Promise<Response> {
+  if (request.method !== "POST") return refuse(405, "http.method", "Use POST.", { Allow: "POST" });
+
+  // 1. the site itself only
+  const allowed = env.ARCHFLOW_ALLOWED_ORIGIN?.trim();
+  if (!allowed) return refuse(503, "llm.not_configured", NOT_CONFIGURED);
+  const url = new URL(request.url);
+  if (url.origin !== allowed) return refuse(403, "http.host", "Forbidden host.");
+  if (request.headers.get("Origin") !== allowed)
+    return refuse(403, "http.origin", "Cross-origin requests are refused.");
+  const site = request.headers.get("Sec-Fetch-Site");
+  if (site !== null && site !== "same-origin")
+    return refuse(403, "http.origin", "Cross-origin requests are refused.");
+
+  // 2. JSON only, and a declared size within the cap
+  if (!/^application\/json\s*(;|$)/i.test(request.headers.get("Content-Type") ?? ""))
+    return refuse(415, "http.type", "Send application/json.");
+  const declared = Number(request.headers.get("Content-Length") ?? "0");
+  if (declared > PROMPT_LIMITS.maxBodyBytes)
+    return refuse(413, "input.too_long", "Request too large.");
+
+  // 3. rate limits (fail closed: no limiter, no provider calls)
+  if (!env.AI_IP_LIMIT || !env.AI_GLOBAL_LIMIT)
+    return refuse(503, "llm.not_configured", NOT_CONFIGURED);
+  const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+  if (!(await env.AI_IP_LIMIT.limit({ key: `ip:${ip}` })).success)
+    return refuse(429, "llm.rate_limited", "Too many conversions; wait a minute and try again.", {
+      "Retry-After": "60",
+    });
+  if (!(await env.AI_GLOBAL_LIMIT.limit({ key: "site" })).success)
+    return refuse(429, "llm.busy", "The AI service is busy; try again in a minute.", {
+      "Retry-After": "60",
+    });
+
+  // 4. the body, capped while reading
+  const body = await readCapped(request, PROMPT_LIMITS.maxBodyBytes);
+  if (body === undefined) return refuse(413, "input.too_long", "Request too large.");
+
+  const read = readLlmConfig(stringEnv(env));
+  // the package's message tells a developer how to fix .env.local; the public gets a plain one
+  if (!read.ok) options.log?.(`[llm] not configured: ${read.message}`);
+  const config: ConfigResult = read.ok ? read : { ok: false, message: NOT_CONFIGURED };
+  const started = Date.now();
+  const r = await handleInstructionsRequest(body, {
+    config,
+    signal: request.signal,
+    library: options.library,
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+  });
+  // one log line: outcome and timing only (never the prompt, the reply or credentials)
+  const tries = (r.body.attempts ?? []).map((a) => `${a.provider} ${a.outcome} ${a.ms} ms`);
+  options.log?.(
+    `[llm] ${r.status} ${r.body.ok ? `${r.body.provider} ${r.body.model} prompt ${r.body.meta.promptVersion} ${r.body.meta.scenarioId}` : r.body.code} ${Date.now() - started} ms${tries.length ? ` (${tries.join("; ")})` : ""}`,
+  );
+  return json(r.status, r.body);
+}
+
+export function createWorker(options: WorkerOptions): {
+  fetch(request: Request, env: WorkerEnv): Promise<Response>;
+} {
+  return {
+    async fetch(request, env) {
+      const { pathname } = new URL(request.url);
+      if (pathname !== "/api" && !pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
+      if (pathname !== API_PATH) return refuse(404, "http.not_found", "Not found.");
+      try {
+        return await instructions(request, env, options);
+      } catch {
+        return refuse(500, "llm.internal", "The conversion failed unexpectedly.");
+      }
+    },
+  };
+}

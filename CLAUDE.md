@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-ArchFlow AI animates how requests and data travel through an existing architecture diagram (packets along the original connectors, request/response, parallel consumers, failures, retries) with exact playback controls and WebM/MP4 export. Everything runs in the browser. The only server code is the optional local `POST /api/instructions` endpoint (LLM "Convert to Instructions", `packages/llm-instructions`, served by `npm run web:serve` with credentials from the git-ignored `.env.local`; the static production build has no such endpoint).
+ArchFlow AI animates how requests and data travel through an existing architecture diagram (packets along the original connectors, request/response, parallel consumers, failures, retries) with exact playback controls and WebM/MP4 export. Everything runs in the browser. The only server code is the `POST /api/instructions` endpoint (LLM "Convert to Instructions", `packages/llm-instructions`): locally served by `npm run web:serve` with credentials from the git-ignored `.env.local`; in production by the small Cloudflare Worker in `apps/worker` (only `/api/*` runs it; everything else is static assets), with provider keys as Worker secrets. See `docs/deployment/PRODUCTION_LLM_AUDIT.md`.
 
 Response style for chat is set in `AGENTS.md` (terse "caveman" style; same text mirrored into `.cursor/rules`, `.clinerules`, `.windsurf`, `.github/copilot-instructions.md`, `.opencode`). Code, comments, commits and docs are written in normal prose.
 
@@ -26,6 +26,8 @@ npx vitest run packages/canonical-model/test/validate.test.ts   # single file
 npx vitest run --project unit -t "name of test"                 # single test by name
 
 npm run web:build && npm run web:serve   # production site in apps/web/dist, served at http://127.0.0.1:8788/ with real _headers
+npm run worker:build                     # API Worker into apps/worker/dist (prompt library embedded; refuses unrecorded prompt edits)
+npm run deploy -- --skip-build --dry-run # validate the full Cloudflare upload (site + Worker) without publishing; CI runs this
 npm run golden:update                    # rewrite goldens for this environment; review diff and PNGs before committing
 node scripts/prompt-manifest.mjs --check # LLM prompt files vs versions/prompt-manifest.json (also a unit test)
 node scripts/prompt-manifest.mjs --write --prompt-version x.y.z --notes "..."   # record a prompt change (versions must grow)
@@ -79,5 +81,6 @@ The app owns its clock, so play/pause/step/speed are exact and export renders fr
 - Strict CSP with no inline scripts or inline style attributes (`wasm-unsafe-eval` only). Labels are drawn on canvas, never inserted as HTML.
 - Importers treat input as data: XML DOCTYPE/entities refused, bounded decompression, nothing referenced by a file is fetched. 4 MB file limit.
 - No network requests, storage, cookies or analytics after page load, except the user-clicked same-origin `POST /api/instructions`. Provider keys stay server-side; never import `@archflow/llm-instructions` from `apps/web/src`. Tests mock the provider; never call a paid API from tests.
+- The production API Worker (`apps/worker`) only adds HTTP checks around the shared `handleInstructionsRequest`: same-origin only, JSON only, 4 KB cap, and Workers Rate Limiting bindings per IP and site-wide (it refuses to call providers without them). Do not reimplement LLM, prompt or schema logic there.
 - New npm dependencies must pass `npm run licenses:check` (SPDX allow-list, exceptions in `scripts/license-exceptions.json`); engine-compiled code needs notices in `licenses/` and `THIRD_PARTY_NOTICES.md`.
 - Line endings are LF (`.gitattributes`). On Windows, `scripts/build-engine.mjs` strips `MSYSTEM` itself; paths with spaces are supported.

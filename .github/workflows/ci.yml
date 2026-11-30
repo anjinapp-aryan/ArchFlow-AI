@@ -70,6 +70,11 @@ jobs:
         run: npm run test:browser
       - name: Production web build
         run: npm run web:build
+      - name: Wrangler dry-run deployment (site + API Worker; validates config, nothing published)
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: npm run deploy -- --skip-build --dry-run
       - name: Upload the deployable site
         if: matrix.os == 'ubuntu-latest'
         uses: actions/upload-artifact@v4
