@@ -11,6 +11,54 @@
 
 The interim Worker stays live and untouched until the target is verified (see [Rollback](#rollback)).
 
+## Clean deployment at a glance
+
+A deploy happens only when every box below is green. The GitHub page for a run shows the same chain: **Matrix: check** and **Matrix: engine** feed **Deploy to Cloudflare**. If any of the four test jobs fails, the deploy job is **skipped** (grey ⊘ icon) and nothing reaches Cloudflare.
+
+```mermaid
+flowchart TD
+  subgraph owner1["Once, by the owner (Cloudflare dashboard)"]
+    A1["Which account is the Worker 'archflow-ai' in?<br/>Check the account ID in the dashboard URL"]
+    A1 -->|"1cbccc56… shared account"| A2["Interim Worker: the old live URL.<br/>Leave it running until the new URL is verified"]
+    A1 -->|"cd9e6a7f… dedicated account"| A3["Created by the Git import (Workers Builds).<br/>Settings → Build → Disconnect, then delete it"]
+    A2 --> A4["Dedicated account: workers.dev subdomain = archflow-ai"]
+    A3 --> A4
+    A4 --> A5["Create API token: template 'Edit Cloudflare Workers',<br/>Account Resources = the ArchFlow account only"]
+    A5 --> A6["GitHub: Settings → Environments → production →<br/>secret CLOUDFLARE_API_TOKEN (never in chat or the repo)"]
+  end
+
+  subgraph ci["Every push to main (GitHub Actions, ci.yml)"]
+    P["git push origin main"] --> C1["Matrix: check<br/>typecheck, lint, unit tests, licences<br/>(ubuntu + windows)"]
+    P --> C2["Matrix: engine<br/>WASM build, goldens, browser tests, web build<br/>(ubuntu + windows)"]
+    C1 --> G{"All 4 jobs green?"}
+    C2 --> G
+    G -->|no| X["Deploy job skipped ⊘<br/>Open the red job, fix it locally,<br/>run npm run ci, push again"]
+    X --> P
+    G -->|yes| W["Deploy job waits for approval<br/>(environment 'production')"]
+    W --> AP["Owner clicks Review deployments → Approve"]
+    AP --> T{"Secret CLOUDFLARE_API_TOKEN set?"}
+    T -->|no| TE["Job fails: 'Secret CLOUDFLARE_API_TOKEN is missing'"]
+    TE --> A6
+    T -->|yes| D["npm run deploy -- --skip-build<br/>(uploads the dist the ubuntu job tested;<br/>guard refuses any other account)"]
+    D --> S["npm run smoke:live against<br/>https://app.archflow-ai.workers.dev"]
+    S -->|pass| OK["Live ✓"]
+    S -->|fail| RB["npx wrangler rollback in the dedicated account,<br/>fix, push again"]
+  end
+
+  A6 -.->|"token in place"| P
+  OK -.->|"after the new URL is verified,<br/>separate owner approval"| DEL["Delete the interim Worker:<br/>npx wrangler delete --name archflow-ai<br/>(logged in to the shared account)"]
+```
+
+Order of work for a clean first deploy:
+
+1. **Find out which `archflow-ai` Worker you see.** The dashboard URL is `dash.cloudflare.com/<account-id>/workers/...`.
+   - `1cbccc56…`: the shared account's interim Worker. It serves the old URL; leave it alone for now.
+   - `cd9e6a7f…`: a Worker made by the Git import in the dedicated account. Disconnect its build and delete it; the real Worker is named `app` and is created by the first deploy.
+2. **Finish the owner steps:** subdomain, API token, GitHub secret (see the [migration checklist](#migration-checklist)).
+3. **Make CI green:** run `npm run ci` locally, then push to `main`. Do not use the Cloudflare "Deploy" or Git-import buttons; they cannot build the WASM engine.
+4. **Approve** the deploy job when GitHub asks, and watch the smoke test.
+5. **Verify** with the [validation commands](#validation-commands), then (separately) delete the interim Worker.
+
 ## Why a dedicated account is required
 
 A workers.dev URL is `<worker-name>.<account-subdomain>.workers.dev`. The two parts are separate settings:

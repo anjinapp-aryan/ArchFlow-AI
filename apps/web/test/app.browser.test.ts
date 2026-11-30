@@ -251,6 +251,12 @@ describe("web app (production build)", () => {
     // read the clock only once the pause is shown: the display updates on the next frame, so a
     // slow runner could otherwise read the time from before the pause (0.0 s, then 0.1 s)
     await page.waitForFunction(() => !document.body.classList.contains("playing"));
+    // then go to an exact position: paused wherever autoplay stopped (e.g. 0.06 s), the clock
+    // can still show the last played frame (0.0 s) until the next redraw shows 0.1 s
+    await page.$eval("#seek", (e) => {
+      (e as HTMLInputElement).value = "2000";
+      e.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     await page.evaluate(
       () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null)))),
     );
@@ -261,6 +267,7 @@ describe("web app (production build)", () => {
       });
     const time = (): Promise<string> => page.$eval("#time", (e) => e.textContent ?? "");
     const before = await time();
+    expect(before).toBe("2.0 / 11.4 s");
     for (const [theme, bg] of [
       ["light", [0xf6, 0xf8, 0xfc]],
       ["blueprint", [0x0b, 0x3a, 0x6e]],
