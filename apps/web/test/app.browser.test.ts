@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -26,6 +26,7 @@ let downloads = "";
 beforeAll(async () => {
   if (liveUrl) {
     base = liveUrl.endsWith("/") ? liveUrl : `${liveUrl}/`;
+    await waitForLiveBuild(base);
   } else {
     const b = spawnSync(process.execPath, [resolve(repoRoot, "apps/web/build.mjs")], {
       encoding: "utf8",
@@ -51,10 +52,39 @@ beforeAll(async () => {
   await cdp.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
   await page.setViewport({ width: 1366, height: 900 });
   await page.goto(base, { waitUntil: "load" });
-  await page.waitForFunction(() => !document.querySelector("#placeholder:not([hidden])"), {
-    timeout: 20_000,
-  });
-}, 120_000);
+  await page.waitForFunction(
+    () =>
+      !!document.querySelector("#canvas") && !document.querySelector("#placeholder:not([hidden])"),
+    { timeout: 20_000 },
+  );
+}, 240_000);
+
+/**
+ * Right after a deploy (above all the first one, which creates the Worker and its workers.dev
+ * route) the edge can serve something other than the new site for a short while. Wait until
+ * the URL serves the app. In CI the deployed build is in apps/web/dist (downloaded before the
+ * deploy), so wait for exactly that index.html and the smoke test checks the new version; a
+ * local build differs (the engine bundle hash depends on the build machine), so only in CI.
+ */
+async function waitForLiveBuild(url: string, timeoutMs = 180_000): Promise<void> {
+  const localIndex = resolve(repoRoot, "apps/web/dist/index.html");
+  const expected =
+    process.env.CI && existsSync(localIndex) ? readFileSync(localIndex, "utf8") : undefined;
+  const t0 = Date.now();
+  let last = "no response";
+  while (Date.now() - t0 < timeoutMs) {
+    try {
+      const r = await fetch(url, { cache: "no-store" });
+      const html = await r.text();
+      if (r.ok && (expected ? html === expected : html.includes('id="canvas"'))) return;
+      last = `HTTP ${r.status}, ${html.length} bytes${expected ? ", not the tested build" : ""}`;
+    } catch (e) {
+      last = (e as Error).message;
+    }
+    await new Promise((r) => setTimeout(r, 3_000));
+  }
+  throw new Error(`${url} did not serve the deployed site within ${timeoutMs / 1000} s (${last})`);
+}
 
 afterAll(async () => {
   await browser?.close();
