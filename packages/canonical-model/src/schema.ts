@@ -14,7 +14,7 @@ export const CANONICAL_SCHEMA_ID = "archflow/canonical@1" as const;
 /** Major version (breaking changes). Encoded in the `schema` string. */
 export const CANONICAL_SCHEMA_MAJOR = 1;
 /** Minor version (additive, backwards-compatible changes). Encoded in `schemaMinor`. */
-export const CANONICAL_SCHEMA_MINOR = 2;
+export const CANONICAL_SCHEMA_MINOR = 3;
 
 /** Hard limits: protect the engine and the browser from oversized/hostile input. */
 export const LIMITS = {
@@ -77,8 +77,20 @@ export const ROUTINGS = ["curved", "straight", "orthogonal"] as const;
  */
 export const INTERACTIONS = ["sync_request", "async_message", "monitoring", "response"] as const;
 export const PACKET_SHAPES = ["capsule", "dot", "square", "diamond", "envelope", "arrow"] as const;
+/** Sides of a node's frame a connector can be anchored to (minor 3). */
+export const ANCHOR_SIDES = ["top", "right", "bottom", "left"] as const;
 
 export const PointSchema = z.strictObject({ x: coord, y: coord });
+
+const unit = finite.check(z.gte(0), z.lte(1));
+/**
+ * Where a connector attaches to a node (minor 3). `x`/`y` are normalised coordinates on the
+ * node's frame (0..1 from its top-left corner, scaled with the node); `side` is the side of the
+ * frame the point lies on, and the connector leaves/enters perpendicular to it. The point must
+ * lie on that side: `left` x = 0, `right` x = 1, `top` y = 0, `bottom` y = 1 (validator error
+ * `edge.anchor_off_side`). A corner belongs to whichever side `side` names.
+ */
+export const AnchorSchema = z.strictObject({ side: z.enum(ANCHOR_SIDES), x: unit, y: unit });
 
 export const NodeSchema = z.strictObject({
   id: IdSchema,
@@ -110,6 +122,10 @@ export const EdgeSchema = z.strictObject({
   /** Label anchor: fraction along the drawn path (0..1) and perpendicular offset (minor 2). */
   labelPos: z.optional(finite.check(z.gte(0), z.lte(1))),
   labelOffset: z.optional(finite.check(z.gte(-200), z.lte(200))),
+  /** Explicit attachment at the `from` node (minor 3). Absent = computed by the renderer. */
+  fromAnchor: z.optional(AnchorSchema),
+  /** Explicit attachment at the `to` node (minor 3). Absent = computed by the renderer. */
+  toAnchor: z.optional(AnchorSchema),
 });
 
 /** Absolute rectangle (diagram pixels). Added in minor 1. */
@@ -230,6 +246,8 @@ export const CanonicalDocumentSchema = z.strictObject({
 });
 
 export type Point = z.infer<typeof PointSchema>;
+export type Anchor = z.infer<typeof AnchorSchema>;
+export type AnchorSide = (typeof ANCHOR_SIDES)[number];
 export type CanonicalNode = z.infer<typeof NodeSchema>;
 export type CanonicalEdge = z.infer<typeof EdgeSchema>;
 export type Interaction = (typeof INTERACTIONS)[number];

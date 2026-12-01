@@ -1,5 +1,6 @@
 import {
   LIMITS,
+  NODE_KINDS,
   type CanonicalDocument,
   type CanonicalEdge,
   type CanonicalGroup,
@@ -18,11 +19,30 @@ import {
   type ImportOptions,
   type ImportResult,
 } from "./common.ts";
+import { inferImportedKind, kindFromIcon, parseKindName } from "./kinds.ts";
+import { drawioAnchor } from "./drawio-anchors.ts";
 import { XmlError, childrenNamed, firstChild, parseXml, type XmlElement } from "./xml.ts";
 
 /**
  * draw.io / diagrams.net importer (uncompressed and compressed pages, layers, containers,
  * `UserObject`/`object` wrappers, edge-label child cells, HTML labels, waypoints).
+ *
+ * Semantic metadata (custom attributes of `UserObject`/`object` wrappers):
+ * - `kind` on a shape: an explicit component kind (canonical name or alias); wins over inference.
+ * - `async` on a connector: `true`/`1` = `interaction: async_message`, `false`/`0` =
+ *   `interaction: sync_request` (explicit, so a dashed line no longer implies async).
+ * - `timeout`, `isolates_failure`: validated, then reported as unsupported (no canonical field
+ *   yet; see docs/audits/CANONICAL_MINOR3_SEMANTIC_PROPOSAL.md).
+ * - anything else: reported as ignored. Invalid values are reported and never applied.
+ *
+ * Connection points (`exitX/exitY`, `entryX/entryY`, with `Dx/Dy`, `Perimeter`, the shape's
+ * `direction`, `rotation`, `flipH/flipV`) become canonical `fromAnchor`/`toAnchor` (minor 3),
+ * computed as draw.io computes them (`drawio-anchors.ts`); points ArchFlow cannot represent are
+ * reported (`drawio.anchor_*`) and left out.
+ *
+ * Component kind precedence: explicit `kind` > cloud icon (draw.io AWS/Azure/GCP/Kubernetes
+ * libraries) > generic shape (cylinder, rhombus, actor, ...) > strict label keywords (`kinds.ts`)
+ * > `service`. Inferred kinds are reported.
  *
  * Faithfulness rules:
  * - geometry is converted to absolute coordinates (children of containers are parent-relative
@@ -54,7 +74,20 @@ interface Cell {
   html: boolean;
   /** Document order. */
   order: number;
+  /** Custom attributes of a `UserObject`/`object` wrapper (draw.io built-ins removed). */
+  attrs: Record<string, string>;
 }
+
+/** Wrapper attributes with a built-in draw.io meaning: not semantic metadata. */
+const WRAPPER_ATTRS = new Set([
+  "id",
+  "label",
+  "placeholders",
+  "tooltip",
+  "link",
+  "linkTarget",
+  "tags",
+]);
 
 export async function importDrawio(
   text: string,
@@ -153,6 +186,7 @@ export async function importDrawio(
     let cellEl: XmlElement | undefined;
     let id: string | undefined;
     let value: string | undefined;
+    let attrs: Record<string, string> = {};
     if (el.name === "mxCell") {
       cellEl = el;
       id = el.attrs["id"];
@@ -161,6 +195,7 @@ export async function importDrawio(
       cellEl = firstChild(el, "mxCell");
       id = el.attrs["id"];
       value = el.attrs["label"];
+      attrs = Object.fromEntries(Object.entries(el.attrs).filter(([k]) => !WRAPPER_ATTRS.has(k)));
       if (el.attrs["placeholders"] === "1")
         issues.warnOnce(
           "drawio.placeholders_not_expanded",
@@ -184,6 +219,7 @@ export async function importDrawio(
       ...(firstChild(cellEl, "mxGeometry") ? { geo: firstChild(cellEl, "mxGeometry")! } : {}),
       html: map.get("html") === "1",
       order: order++,
+      attrs,
     };
     if (byId.has(id)) {
       issues.warn("drawio.duplicate_cell_id", `duplicate cell id; later cell ignored`, id);
@@ -285,6 +321,100 @@ export async function importDrawio(
       "untitled draw.io groups were flattened (their shapes are kept at their absolute positions)",
     );
 
+  // ---- semantic metadata ----
+  const inferredKinds: string[] = [];
+  /** Explicit `kind` > cloud icon > generic shape > strict label keywords > `service`. */
+  const nodeKind = (c: Cell, label: string): CanonicalNode["kind"] => {
+    const explicit = c.attrs["kind"];
+    if (explicit !== undefined) {
+      const k = parseKindName(explicit);
+      if (k) return k;
+      issues.warn(
+        "drawio.attribute_invalid",
+        `kind="${clip(explicit)}" is not a component kind (${NODE_KINDS.join(", ")}); inferred instead`,
+        c.id,
+      );
+    }
+    const name = label || c.id;
+    const icon = kindFromIcon(c.style);
+    if (icon) {
+      inferredKinds.push(`"${clip(name)}" -> ${icon.kind} (icon ${icon.icon})`);
+      return icon.kind;
+    }
+    const shape = kindFromStyle(c);
+    if (shape) return shape;
+    const r = inferImportedKind(label);
+    if (r && "kind" in r) {
+      inferredKinds.push(`"${clip(name)}" -> ${r.kind} (keyword "${r.keyword}")`);
+      return r.kind;
+    }
+    if (r && "ambiguous" in r)
+      issues.warn(
+        "drawio.kind_ambiguous",
+        `label matches several kinds (${r.ambiguous.join(", ")}); kept as service (set kind to choose)`,
+        c.id,
+      );
+    return "service";
+  };
+  /** Validates `timeout`, `isolates_failure` and misplaced attributes; reports what has no canonical field. */
+  const reportAttrs = (c: Cell, role: "shape" | "connector"): void => {
+    const ignored: string[] = [];
+    for (const [key, value] of Object.entries(c.attrs)) {
+      if (key === "kind" && role === "shape") continue;
+      if (key === "async" && role === "connector") continue;
+      if (key === "timeout") {
+        const ms = parseDurationMs(value);
+        if (ms === undefined)
+          issues.warn(
+            "drawio.attribute_invalid",
+            `timeout="${clip(value)}" is not a duration (ms, or a number with ms/s); ignored`,
+            c.id,
+          );
+        else
+          issues.warn(
+            "drawio.attribute_unsupported",
+            `timeout=${ms} ms is valid but the canonical model has no ${role} timeout yet; not applied`,
+            c.id,
+          );
+      } else if (key === "isolates_failure") {
+        const b = parseBool(value);
+        if (b === undefined)
+          issues.warn(
+            "drawio.attribute_invalid",
+            `isolates_failure="${clip(value)}" is not true/false/1/0; ignored`,
+            c.id,
+          );
+        else
+          issues.warn(
+            "drawio.attribute_unsupported",
+            `isolates_failure=${b} is valid but the canonical model has no failure isolation yet; not applied`,
+            c.id,
+          );
+      } else if (key === "kind" || key === "async")
+        issues.warn(
+          "drawio.attribute_unsupported",
+          `${key} applies to ${key === "kind" ? "shapes" : "connectors"}, not ${role}s; ignored`,
+          c.id,
+        );
+      else ignored.push(key);
+    }
+    if (ignored.length > 0)
+      issues.warn(
+        "drawio.attribute_ignored",
+        `custom attribute(s) ignored: ${listed(ignored)}`,
+        c.id,
+      );
+  };
+  for (const c of cells) {
+    const k = c.vertex ? kindOf.get(c.id) : undefined;
+    if (k !== undefined && k !== "node" && Object.keys(c.attrs).length > 0)
+      issues.warn(
+        "drawio.attribute_ignored",
+        `custom attribute(s) on a ${k === "edgelabel" ? "connector label" : k === "text" ? "text cell" : "container"} ignored: ${listed(Object.keys(c.attrs))}`,
+        c.id,
+      );
+  }
+
   // ---- nodes ----
   const nodeIds = new IdMapper("node");
   const nodes: CanonicalNode[] = [];
@@ -314,17 +444,24 @@ export async function importDrawio(
       h = Math.max(h, LIMITS.minNodeSize);
     }
     const group = c.parent !== undefined ? canonicalGroupOf(byId.get(c.parent)) : undefined;
+    const label = labelOf(c);
     nodes.push({
       id: nodeIds.assign(c.id),
-      label: labelOf(c),
-      kind: kindFromStyle(c),
+      label,
+      kind: nodeKind(c, label),
       x: clamp(r.x, -LIMITS.maxCoordinate, LIMITS.maxCoordinate),
       y: clamp(r.y, -LIMITS.maxCoordinate, LIMITS.maxCoordinate),
       w: Math.min(w, 2000),
       h: Math.min(h, 2000),
       ...(group !== undefined ? { groupId: group } : {}),
     });
+    reportAttrs(c, "shape");
   }
+  if (inferredKinds.length > 0)
+    issues.warn(
+      "drawio.kind_inferred",
+      `${inferredKinds.length} component kind(s) inferred: ${inferredKinds.slice(0, 10).join("; ")}${inferredKinds.length > 10 ? `; and ${inferredKinds.length - 10} more` : ""}`,
+    );
 
   // ---- edges ----
   const edgeIds = new IdMapper("edge");
@@ -393,6 +530,46 @@ export async function importDrawio(
         c.id,
       );
     const head = arrowHead(end ? endArrow : start ? startArrow : "none", issues, c.id);
+    let interaction: CanonicalEdge["interaction"];
+    const asyncAttr = c.attrs["async"];
+    if (asyncAttr !== undefined) {
+      const b = parseBool(asyncAttr);
+      if (b === undefined)
+        issues.warn(
+          "drawio.attribute_invalid",
+          `async="${clip(asyncAttr)}" is not true/false/1/0; the line style decides instead`,
+          c.id,
+        );
+      else interaction = b ? "async_message" : "sync_request";
+    }
+    reportAttrs(c, "connector");
+    const anchors: Pick<CanonicalEdge, "fromAnchor" | "toAnchor"> = {};
+    for (const [end, ref, key] of [
+      ["exit", c.source!, "fromAnchor"],
+      ["entry", c.target!, "toAnchor"],
+    ] as const) {
+      const v = byId.get(ref)!;
+      const r = rect(v);
+      const res = drawioAnchor(
+        c.style,
+        end,
+        { style: v.style, tokens: v.styleTokens },
+        r.ok ? r : { x: r.x, y: r.y, w: 120, h: 60 },
+      );
+      for (const i of res.issues) issues.warn(i.code, i.message, c.id);
+      if (res.anchor) anchors[key] = res.anchor;
+    }
+    if ((anchors.fromAnchor || anchors.toAnchor) && routing === "orthogonal") {
+      const jetty = ["jettySize", "sourceJettySize", "targetJettySize"]
+        .map((k) => c.style.get(k))
+        .find((j) => j !== undefined && j !== "auto" && Number(j) !== 20);
+      if (jetty !== undefined)
+        issues.warnOnce(
+          "drawio.jetty_size_ignored",
+          `jettySize=${clip(jetty)}: anchored orthogonal connectors leave their side by 20 px (draw.io's automatic jetty)`,
+          c.id,
+        );
+    }
     edges.push({
       id: edgeIds.assign(c.id),
       from,
@@ -403,6 +580,8 @@ export async function importDrawio(
       stroke: dotted ? "dotted" : dashed ? "dashed" : "solid",
       routing,
       ...(points.length > 0 ? { waypoints: points.slice(0, LIMITS.maxWaypoints) } : {}),
+      ...(interaction !== undefined ? { interaction } : {}),
+      ...anchors,
     });
   }
 
@@ -462,7 +641,8 @@ export function parseStyle(style: string): { map: Map<string, string>; tokens: S
   return { map, tokens };
 }
 
-function kindFromStyle(c: Cell): CanonicalNode["kind"] {
+/** Kind from a generic draw.io shape, or undefined when the shape says nothing. */
+function kindFromStyle(c: Cell): CanonicalNode["kind"] | undefined {
   const shape = (c.style.get("shape") ?? "").toLowerCase();
   const t = c.styleTokens;
   if (/cylinder|datastore|database/.test(shape) || t.has("cylinder")) return "db";
@@ -471,8 +651,33 @@ function kindFromStyle(c: Cell): CanonicalNode["kind"] {
   if (shape === "cloud" || t.has("cloud")) return "cloud";
   if (/actor|umlactor/.test(shape) || t.has("actor")) return "user";
   if (/queue/.test(shape)) return "queue";
-  return "service";
+  return undefined;
 }
+
+/** draw.io boolean attribute: `true`/`false`/`1`/`0` (any case, surrounding space ignored). */
+export function parseBool(value: string): boolean | undefined {
+  const v = value.trim().toLowerCase();
+  if (v === "true" || v === "1") return true;
+  if (v === "false" || v === "0") return false;
+  return undefined;
+}
+
+/**
+ * Duration attribute in milliseconds: `250`, `250ms`, `1.5s` (the canonical time unit is ms).
+ * Must be > 0 and within the canonical duration limit; anything else is invalid.
+ */
+export function parseDurationMs(value: string): number | undefined {
+  const m = /^\s*(\d+(?:\.\d+)?)\s*(ms|s)?\s*$/i.exec(value);
+  if (!m) return undefined;
+  const ms = Number(m[1]) * (m[2]?.toLowerCase() === "s" ? 1000 : 1);
+  return ms > 0 && ms <= LIMITS.maxDurationMs ? ms : undefined;
+}
+
+/** Attribute names and values quoted in messages are shortened. */
+const clip = (s: string): string => (s.length > 40 ? `${s.slice(0, 39)}…` : s);
+const listed = (names: string[]): string =>
+  names.slice(0, 8).map(clip).join(", ") +
+  (names.length > 8 ? ` and ${names.length - 8} more` : "");
 
 function arrowHead(name: string, issues: Issues, source: string): CanonicalEdge["arrowHead"] {
   const n = name.toLowerCase();

@@ -63,6 +63,10 @@
     "sha256": "6a349742a6cb219d5a2fc8d0844f6d89a6efc62e20c664450d884fc7ff2d6015",
     "covers": "@dagrejs/graphlib 4.0.6 - dependency of dagre"
   },
+  "drawio-Apache-2.0.txt": {
+    "sha256": "43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1",
+    "covers": "draw.io (jgraph/drawio 44dc33fb1ec64c9675b4346e667191a4e0de24de) - shape-library style names (icon-to-kind table) and the ported connection-point algorithm (drawio-anchors.ts); see THIRD_PARTY_NOTICES.md"
+  },
   "nanosvg-Zlib.txt": {
     "sha256": "1286c303df2673ad51b1ec7faa3ffaedcb0d874c81be309c416e30a3325b9eba",
     "covers": "nanosvg.h (header-only, compiled into ad_engine); also credits AGG 2.4 and canvg-derived code"

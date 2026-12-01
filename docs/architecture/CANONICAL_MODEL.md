@@ -1,4 +1,4 @@
-# ArchFlow canonical model — specification (schema `archflow/canonical@1`, minor 1)
+# ArchFlow canonical model — specification (schema `archflow/canonical@1`, minor 3)
 
 Source of truth: `packages/canonical-model/src/schema.ts` (structure), `rules.ts` (semantics), `codes.ts` (issue catalog), `migrate.ts` (versioning). This document describes them; if they disagree, the code wins and this file is a bug.
 
@@ -18,7 +18,8 @@ CanonicalDocument
 ├─ diagram
 │   ├─ id, name, description?, background? (#rrggbb)
 │   ├─ nodes[]   id, label, subtitle?, kind, x, y, w, h (>=20), groupId?
-│   ├─ edges[]   id, from, to, label?, direction, arrowHead, stroke, routing, curve?, waypoints?   (an edge IS a connector)
+│   ├─ edges[]   id, from, to, label?, direction, arrowHead, stroke, routing, curve?, waypoints?,
+│   │            interaction?, labelPos?, labelOffset? (minor 2), fromAnchor?, toAnchor? (minor 3)   (an edge IS a connector)
 │   └─ groups[]  id, label, parentId?, frame? {x, y, w, h}   (frame: minor 1)
 └─ scenario?
     ├─ id, name?, diagramId?, durationMs (1000..600000)
@@ -43,7 +44,13 @@ An edge has endpoints (`from`,`to` node ids), an optional `waypoints` polyline (
   - `response`: an explicitly drawn return path.
   - When absent, `edgeInteraction()` infers it as before minor 2: a solid line is synchronous, a dashed or dotted line is asynchronous.
 - `labelPos` (0..1) and `labelOffset` (-200..200), minor 2, optional: where the label sits, as a fraction of the drawn path length and a perpendicular offset. A positive offset is above a horizontal segment, left of a downward segment and right of an upward one, exactly as the engine reads it. Auto-layout sets them so labels avoid nodes and other labels.
-- An `orthogonal` connector whose first or last waypoint is axis-aligned with a side of its node leaves or enters that side at exactly that coordinate. The adapter turns this into an engine node port.
+- `fromAnchor` / `toAnchor` (minor 3, optional): where the connector attaches to its `from` / `to` node.
+  - Shape: `{ side, x, y }`, with `side` one of `top|right|bottom|left` and `x`, `y` normalised coordinates on the node's frame (0..1 from the top-left corner; they scale with the node).
+  - The point must lie on the named side: `left` x = 0, `right` x = 1, `top` y = 0, `bottom` y = 1, otherwise error `edge.anchor_off_side`. A corner belongs to the side it names.
+  - The connector leaves or enters perpendicular to that side. The renderer adapter turns an anchor into an engine port `PORT_GAP` (4 px) outside the side, the same distance a computed attachment has, for `straight`, `curved` and `orthogonal` connectors. An anchored `orthogonal` connector also gets a 20 px perpendicular jetty and the elbows that keep it orthogonal without crossing its two nodes (`renderer-adapter/src/anchors.ts`).
+  - Absent: the attachment is computed exactly as in minor 2.
+  - Example: `"fromAnchor": { "side": "right", "x": 1, "y": 0.25 }` leaves the right side a quarter of the way down.
+- Without anchors, an `orthogonal` connector whose first or last waypoint is axis-aligned with a side of its node leaves or enters that side at exactly that coordinate. The adapter turns this into an engine node port.
 
 Packet variant `probe` (minor 2) is a monitoring probe; it travels only along `monitoring` connectors.
 - `packet.traffic_on_monitoring` (error): a request, retry or event uses a monitoring connector.
@@ -134,7 +141,8 @@ Result type: `{ ok, value?, errors[], warnings[] }`; each issue `{ code, path (J
 - **Major** (`archflow/canonical@N` in `schema`): any change that can make a previously valid document invalid or change its meaning (renamed/removed field, tightened rule that existing data could violate, changed semantics). A new major requires a migration `N-1 -> N`.
 - **Minor** (`schemaMinor`, absent = 0): additive, optional, backwards-compatible fields and new _warnings_. Old documents stay valid unchanged.
 - **Readers**: a reader supports exactly one current major plus migrations from older majors. Documents with a **newer major** (`version.newer_than_supported`) or a **newer minor** (`version.minor_newer`; unknown fields cannot be preserved safely) are rejected with a clear message rather than guessed at.
-- **Migrations**: pure functions on raw JSON, registered in `MIGRATIONS[n]` (n -> n+1), applied in order by `migrateCanonical`, then validated. `parseCanonical = migrate + validate` is the entry point for stored files; `validateCanonical` is for current-major data. No migration exists yet (only major 1); the mechanism is tested with injected fake migrations.
+- **Migrations**: pure functions on raw JSON, registered in `MIGRATIONS[n]` (major n -> n+1) and `MINOR_MIGRATIONS[n]` (minor n -> n+1 within the current major), applied in order by `migrateCanonical`, then validated. `parseCanonical = migrate + validate` is the entry point for stored files; `validateCanonical` is for current-major data. No major migration exists yet (only major 1); that mechanism is tested with injected fake migrations.
+- **Minor migrations** (since minor 3): every step leaves the content unchanged and records the new minor, so an older document means exactly what it meant before and declares the version whose fields it may now carry. A document at the current minor passes through untouched (`migrated: false`); a non-integer minor is not migrated and fails validation.
 - **Tightening rules**: a new _error_ rule is a major-version change if real documents might break; the preferred path is to ship it first as a warning for one minor, then promote it in the next major with a migration that repairs or flags data. (P1.2 itself tightened the unreleased P1.1 schema; the only existing documents are our own fixtures, which were updated metadata-only.)
 - **Engine independence**: the engine document version (v3) is separate and lives only in the adapter. A new engine version changes the adapter, not the canonical version.
 - **AI output** must be a canonical document and goes through `parseCanonical`; nothing else may reach the adapter.
@@ -146,6 +154,7 @@ Result type: `{ ok, value?, errors[], warnings[] }`; each issue `{ code, path (J
 | 0     | 2026-11-26 | P1.2 baseline                                                                                                                |
 | 1     | 2026-11-26 | optional `group.frame` (absolute rectangle, kept by importers); new warning `geometry.node_outside_group`. Minor-0 documents stay valid unchanged. |
 | 2     | 2026-11-27 | optional `edge.interaction`, `edge.labelPos`, `edge.labelOffset`; packet variant `probe`; error `packet.traffic_on_monitoring`, warning `packet.probe_off_monitoring`. Older documents stay valid and render unchanged. |
+| 3     | 2026-11-30 | optional `edge.fromAnchor`, `edge.toAnchor` (connection points); error `edge.anchor_off_side` (applies only to the new fields); explicit minor migrations 0 -> 1 -> 2 -> 3 (content unchanged, `schemaMinor` recorded). Older documents stay valid and render unchanged. |
 
 ## 6. Known gaps (deliberate)
 

@@ -4,6 +4,7 @@ import {
   CANONICAL_SCHEMA_ID,
   CANONICAL_SCHEMA_MAJOR,
   CANONICAL_SCHEMA_MINOR,
+  MINOR_MIGRATIONS,
   migrateCanonical,
   parseCanonical,
   parseSchemaMajor,
@@ -22,7 +23,7 @@ const fixture = (): Record<string, unknown> =>
 describe("schema versioning", () => {
   it("constants agree with the schema id", () => {
     expect(CANONICAL_SCHEMA_ID).toBe(`archflow/canonical@${CANONICAL_SCHEMA_MAJOR}`);
-    expect(CANONICAL_SCHEMA_MINOR).toBe(2);
+    expect(CANONICAL_SCHEMA_MINOR).toBe(3);
   });
 
   it.each([
@@ -39,11 +40,62 @@ describe("schema versioning", () => {
     expect(parseSchemaMajor(s)).toBe(expected);
   });
 
-  it("current-major documents pass through unchanged", () => {
-    const d = fixture();
+  it("current-major, current-minor documents pass through unchanged", () => {
+    // minor 3 added explicit minor migrations: an older-minor document is stamped with the
+    // current minor (content unchanged, see "older minors" below); a current one is untouched
+    const d = { ...fixture(), schemaMinor: CANONICAL_SCHEMA_MINOR };
     const r = migrateCanonical(d);
     expect(r).toEqual({ ok: true, doc: d, migrated: false });
     expect(parseCanonical(d).ok).toBe(true);
+  });
+
+  it.each([[undefined], [0], [1], [2]])(
+    "older minors (%j) migrate to the current minor without changing content",
+    (minor) => {
+      const d = fixture();
+      if (minor !== undefined) d["schemaMinor"] = minor;
+      const r = migrateCanonical(d);
+      expect(r.ok).toBe(true);
+      if (!r.ok) return;
+      expect(r.migrated).toBe(true);
+      expect(r.doc["schemaMinor"]).toBe(CANONICAL_SCHEMA_MINOR);
+      expect({ ...r.doc, schemaMinor: minor }).toEqual(
+        minor === undefined ? { ...d, schemaMinor: undefined } : d,
+      );
+      // the input object is not mutated
+      expect(d["schemaMinor"]).toBe(minor);
+      const v = parseCanonical(d);
+      expect(v.ok && v.value.schemaMinor).toBe(CANONICAL_SCHEMA_MINOR);
+    },
+  );
+
+  it("a minor-2 document with every minor-2 feature means the same after migration", () => {
+    const doc = JSON.parse(
+      readFileSync(
+        new URL("../../../fixtures/scenarios/aws-alb.canonical.json", import.meta.url),
+        "utf8",
+      ),
+    ) as Record<string, unknown>;
+    const asMinor2 = { ...doc, schemaMinor: 2 };
+    const before = validateCanonical(asMinor2);
+    const after = parseCanonical(asMinor2);
+    expect(before.ok && after.ok).toBe(true);
+    if (!before.ok || !after.ok) return;
+    expect({ ...after.value, schemaMinor: 2 }).toEqual(before.value);
+    expect(after.value.diagram.edges.some((e) => e.fromAnchor || e.toAnchor)).toBe(false);
+  });
+
+  it("minor migrations are registered for every step up to the current minor", () => {
+    for (let v = 0; v < CANONICAL_SCHEMA_MINOR; v++)
+      expect(typeof MINOR_MIGRATIONS[v]).toBe("function");
+    expect(MINOR_MIGRATIONS[CANONICAL_SCHEMA_MINOR]).toBeUndefined();
+  });
+
+  it("a non-integer minor is not migrated and is rejected by the validator", () => {
+    const d = { ...fixture(), schemaMinor: 1.5 };
+    const r = migrateCanonical(d);
+    expect(r.ok && r.doc["schemaMinor"]).toBe(1.5);
+    expect(parseCanonical(d).ok).toBe(false);
   });
 
   it("a document without schemaMinor defaults to 0", () => {

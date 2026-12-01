@@ -8,7 +8,7 @@ import {
   type CanonicalEdge,
   type CanonicalNode,
 } from "@archflow/canonical-model";
-import { IdMapper, applyRoutes, layoutGraph } from "@archflow/diagram-importers";
+import { IdMapper, applyRoutes, inferKind, layoutGraph } from "@archflow/diagram-importers";
 import type { FailureSpec, SynthesisIssue, SynthesisOptions } from "./synthesize.ts";
 
 /**
@@ -79,28 +79,8 @@ const DIRECT =
 const FAIL_SENTENCE =
   /^(?:the\s+)?(.+?)\s+(?:fails|times\s+out|errors?)\s+(?:when\s+)?(?:calling|writing\s+to|reading\s+from|talking\s+to|to\s+reach|reaching|on|to)\s+(?:the\s+)?(.+?)(?:\s+and\s+retries(?:\s+(once|twice|three\s+times|\d+\s+times))?)?$/i;
 
-const KIND_RULES: [RegExp, CanonicalNode["kind"]][] = [
-  [/\b(user|customer|person|actor|admin|operator)s?\b/i, "user"],
-  [/\b(client|browser|mobile|frontend|front-end|web\s*app|spa|ui)\b/i, "client"],
-  [/\bgateway\b/i, "gateway"],
-  [/\b(load\s*balancer|lb|nginx|haproxy|alb|elb)\b/i, "balancer"],
-  [
-    /\b(kafka|queue|rabbit\s*mq|rabbitmq|sqs|sns|pub\s*\/?\s*sub|kinesis|event\s*(bus|hub)|topic|nats|broker)\b/i,
-    "queue",
-  ],
-  [/\b(redis|memcached|cache)\b/i, "cache"],
-  [
-    /\b(postgres(ql)?|mysql|mariadb|mongo(db)?|dynamo(db)?|cassandra|sqlite|oracle|database|db|sql\s*server|elasticsearch|warehouse)\b/i,
-    "db",
-  ],
-  [/\b(s3|bucket|blob|storage|cdn)\b/i, "cloud"],
-  [/\b(stripe|paypal|twilio|sendgrid|third[- ]party|external)\b/i, "external"],
-];
-
-export function inferKind(label: string): CanonicalNode["kind"] {
-  for (const [re, kind] of KIND_RULES) if (re.test(label)) return kind;
-  return "service";
-}
+/** Component kind from a name: shared keyword table, first match (see diagram-importers `kinds.ts`). */
+export { inferKind };
 
 const clean = (s: string): string =>
   s

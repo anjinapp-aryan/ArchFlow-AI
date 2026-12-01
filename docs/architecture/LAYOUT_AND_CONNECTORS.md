@@ -64,6 +64,8 @@ The adapter applies these styles only when `interaction` is set explicitly. Docu
 ## Engine details that matter
 
 - **Ports.** The engine (pinned AnimatedDiagrams v2.2.0) supports node ports and edge `fromPort`/`toPort`.
+  - For every routing (`straight`, `curved`, `orthogonal`) a port replaces the computed border point: `ComputeEdgeGeometry` uses `raw_start = port` / `raw_end = port`, and packets travel that path.
+  - Canonical anchors (minor 3) become ports `PORT_GAP` outside the anchored side (`anchorPort`). Anchored orthogonal connectors get a 20 px perpendicular jetty plus elbows that avoid their end nodes (`renderer-adapter/src/anchors.ts`); unanchored connectors are unchanged.
   - It makes ids unique across the whole document, renaming clashes, so the adapter uses document-unique port ids (`port:<node>:<n>`).
   - It always draws a 4 px marker at every port. ArchFlow's painter hides exactly those markers (`portMarkerKeys`) in playback and video export.
   - The painter parity test proves that hiding them changes pixels only within 8 px of a port.

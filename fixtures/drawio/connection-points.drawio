@@ -1,0 +1,62 @@
+<mxfile host="app.diagrams.net">
+  <!--
+    ArchFlow fixture: draw.io connection points (exitX/exitY, entryX/entryY, exitDx/exitDy) on
+    straight, curved and orthogonal connectors, a parallel pair, a bidirectional connector, a
+    wrapped connector, and a connector into a queue-like component marked async="false"
+    (documents the unchanged queue-like behaviour of the synthesizer). Hand-written for tests.
+  -->
+  <diagram id="anchors" name="Connection points">
+    <mxGraphModel>
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <UserObject label="Client" kind="client" id="client">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+            <mxGeometry x="0" y="220" width="120" height="60" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <mxCell id="api" value="API" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="300" y="200" width="160" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="cache" value="Redis" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="320" y="0" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="db" value="PostgreSQL" style="shape=cylinder3;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="320" y="420" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="svc" value="Billing" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="640" y="200" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="kafka" value="Kafka" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="640" y="420" width="120" height="60" as="geometry" />
+        </mxCell>
+        <!-- orthogonal: right middle -> left upper quarter -->
+        <mxCell id="ortho" value="call" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.25;entryDx=0;entryDy=0;" edge="1" parent="1" source="client" target="api">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- straight: top left quarter -> bottom middle -->
+        <mxCell id="straight" value="get" style="html=1;exitX=0.25;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="api" target="cache">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- curved: bottom right quarter -> top middle -->
+        <mxCell id="curved" value="query" style="curved=1;html=1;exitX=0.75;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="api" target="db">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- orthogonal with an offset: right at 1/4 height + 10 px -> left middle -->
+        <mxCell id="offset" value="charge" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=1;exitY=0.25;exitDy=10;entryX=0;entryY=0.5;" edge="1" parent="1" source="api" target="svc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- parallel connector between the same pair, lower ports, bidirectional -->
+        <mxCell id="parallel" value="refund" style="edgeStyle=orthogonalEdgeStyle;html=1;startArrow=classic;exitX=1;exitY=0.875;entryX=0;entryY=0.875;" edge="1" parent="1" source="api" target="svc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- wrapped connector into a queue-like component, declared synchronous -->
+        <UserObject label="publish" async="false" id="wrapped">
+          <mxCell style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=0.5;exitY=1;entryX=0;entryY=0.5;" edge="1" parent="1" source="svc" target="kafka">
+            <mxGeometry relative="1" as="geometry" />
+          </mxCell>
+        </UserObject>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -6,7 +6,7 @@
  * adapter (to turn axis-aligned first/last waypoints into side ports).
  */
 
-import type { Point } from "./schema.ts";
+import type { Anchor, AnchorSide, Point } from "./schema.ts";
 
 export interface Rect {
   x: number;
@@ -40,18 +40,55 @@ const pullBack = (from: Point, to: Point, len: number): Point => {
   return { x: to.x - (dx / d) * len, y: to.y - (dy / d) * len };
 };
 
-/** The polyline the engine draws for an orthogonal connector with these waypoints. */
+/** Outward unit normal of a node side. */
+export function sideNormal(side: AnchorSide): Point {
+  return side === "left"
+    ? { x: -1, y: 0 }
+    : side === "right"
+      ? { x: 1, y: 0 }
+      : side === "top"
+        ? { x: 0, y: -1 }
+        : { x: 0, y: 1 };
+}
+
+/** Whether an anchor's point lies on the side it names (x = 0 for left, y = 1 for bottom, ...). */
+export function anchorOnSide(a: Anchor): boolean {
+  return a.side === "left"
+    ? a.x === 0
+    : a.side === "right"
+      ? a.x === 1
+      : a.side === "top"
+        ? a.y === 0
+        : a.y === 1;
+}
+
+/**
+ * The engine port of an anchor: the anchored point on `r`'s frame, `PORT_GAP` outside the side,
+ * so an anchored connector ends exactly as far from its node as a computed one (the engine draws
+ * a port's connector from the port position itself, `ComputeEdgeGeometry`: `raw_start = port`).
+ */
+export function anchorPort(r: Rect, a: Anchor): Point {
+  const n = sideNormal(a.side);
+  return { x: r.x + a.x * r.w + n.x * PORT_GAP, y: r.y + a.y * r.h + n.y * PORT_GAP };
+}
+
+/**
+ * The polyline the engine draws for an orthogonal connector with these waypoints. `ports` are
+ * explicit engine ports (absolute), which the engine uses instead of computed border points.
+ */
 export function enginePath(
   from: Rect,
   to: Rect,
   wps: Point[],
   arrowStart: boolean,
   arrowEnd: boolean,
+  ports: { from?: Point; to?: Point } = {},
 ): Point[] {
   const first = wps[0] ?? { x: to.x + to.w / 2, y: to.y + to.h / 2 };
   const last = wps[wps.length - 1] ?? { x: from.x + from.w / 2, y: from.y + from.h / 2 };
-  const s = sidePort(from, first) ?? { x: from.x + from.w / 2, y: from.y + from.h / 2 };
-  const t = sidePort(to, last) ?? { x: to.x + to.w / 2, y: to.y + to.h / 2 };
+  const s = ports.from ??
+    sidePort(from, first) ?? { x: from.x + from.w / 2, y: from.y + from.h / 2 };
+  const t = ports.to ?? sidePort(to, last) ?? { x: to.x + to.w / 2, y: to.y + to.h / 2 };
   const start = arrowStart ? pullBack(first, s, ARROW_LEN) : s;
   const end = arrowEnd ? pullBack(last, t, ARROW_LEN) : t;
   return [start, ...wps, end];

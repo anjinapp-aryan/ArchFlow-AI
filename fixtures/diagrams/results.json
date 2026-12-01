@@ -96,7 +96,9 @@
           ],
           "extraNodes": [],
           "extraEdges": [],
-          "warnings": []
+          "warnings": [
+            "drawio.kind_inferred"
+          ]
         },
         {
           "id": "01-linear",
@@ -381,7 +383,9 @@
           ],
           "extraNodes": [],
           "extraEdges": [],
-          "warnings": []
+          "warnings": [
+            "drawio.kind_inferred"
+          ]
         },
         {
           "id": "02-branching",
@@ -666,7 +670,9 @@
           ],
           "extraNodes": [],
           "extraEdges": [],
-          "warnings": []
+          "warnings": [
+            "drawio.kind_inferred"
+          ]
         },
         {
           "id": "03-parallel-consumers",
@@ -951,7 +957,9 @@
           ],
           "extraNodes": [],
           "extraEdges": [],
-          "warnings": []
+          "warnings": [
+            "drawio.kind_inferred"
+          ]
         },
         {
           "id": "04-multiple-connectors",
@@ -1236,7 +1244,9 @@
           ],
           "extraNodes": [],
           "extraEdges": [],
-          "warnings": []
+          "warnings": [
+            "drawio.kind_inferred"
+          ]
         },
         {
           "id": "05-bidirectional",
@@ -1521,7 +1531,9 @@
           ],
           "extraNodes": [],
           "extraEdges": [],
-          "warnings": []
+          "warnings": [
+            "drawio.kind_inferred"
+          ]
         },
         {
           "id": "06-nested-groups",
@@ -2091,7 +2103,9 @@
           ],
           "extraNodes": [],
           "extraEdges": [],
-          "warnings": []
+          "warnings": [
+            "drawio.kind_inferred"
+          ]
         },
         {
           "id": "08-dashed-curved",
@@ -2663,7 +2677,9 @@
           ],
           "extraNodes": [],
           "extraEdges": [],
-          "warnings": []
+          "warnings": [
+            "drawio.kind_inferred"
+          ]
         },
         {
           "id": "10-order-flow",
@@ -3138,7 +3154,9 @@
           ],
           "extraNodes": [],
           "extraEdges": [],
-          "warnings": []
+          "warnings": [
+            "drawio.kind_inferred"
+          ]
         },
         {
           "id": "13-drawio-realworld",

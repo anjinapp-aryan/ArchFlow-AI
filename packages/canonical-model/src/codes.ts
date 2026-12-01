@@ -6,6 +6,7 @@
  * has at least one negative test.
  */
 export const ERROR_CODES = [
+  "edge.anchor_off_side",
   "edge.self_loop",
   "event.beyond_scenario",
   "event.invalid_duration",

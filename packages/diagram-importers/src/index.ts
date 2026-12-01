@@ -1,6 +1,14 @@
 export * from "./common.ts";
 export { importDrawio, inflatePage, parseStyle, type DrawioOptions } from "./drawio.ts";
 export { parseXml, type XmlElement } from "./xml.ts";
+export {
+  IMPORT_INFERRED_KINDS,
+  inferImportedKind,
+  inferKind,
+  kindFromIcon,
+  parseKindName,
+  type ImportedKindInference,
+} from "./kinds.ts";
 export { importMermaid } from "./mermaid.ts";
 export { importPlantUml } from "./plantuml.ts";
 export { MESSAGE_MS, MESSAGE_GAP_MS } from "./mermaid-sequence.ts";

@@ -14,6 +14,22 @@ export type Migration = (doc: Record<string, unknown>) => Record<string, unknown
 /** `MIGRATIONS[n]` upgrades major `n` to `n + 1`. Empty until a second major exists. */
 export const MIGRATIONS: Record<number, Migration> = {};
 
+/**
+ * `MINOR_MIGRATIONS[n]` upgrades minor `n` to `n + 1` within the current major. Minors are
+ * additive: every step leaves the content unchanged (an older document means exactly what it
+ * meant before) and only records the new minor, so a document read and written again declares
+ * the version whose fields it may now carry.
+ * - 0 -> 1: optional `group.frame` (minor 1); nothing to convert.
+ * - 1 -> 2: optional `edge.interaction`, label anchors, packet variant `probe`; nothing to convert.
+ * - 2 -> 3: optional `edge.fromAnchor` / `edge.toAnchor`; nothing to convert (no anchor = the
+ *   renderer computes the attachment, exactly as in minor 2).
+ */
+export const MINOR_MIGRATIONS: Record<number, Migration> = {
+  0: (d) => ({ ...d, schemaMinor: 1 }),
+  1: (d) => ({ ...d, schemaMinor: 2 }),
+  2: (d) => ({ ...d, schemaMinor: 3 }),
+};
+
 export interface MigrationError {
   code: "version.unrecognized" | "version.newer_than_supported" | "version.minor_newer";
   path: string;
@@ -98,6 +114,15 @@ export function migrateCanonical(
       };
     doc = step(doc);
     migrated = true;
+  }
+  if (currentMajor === CANONICAL_SCHEMA_MAJOR) {
+    const from = typeof doc.schemaMinor === "number" ? doc.schemaMinor : 0;
+    for (let v = from; v < CANONICAL_SCHEMA_MINOR; v++) {
+      const step = MINOR_MIGRATIONS[v];
+      if (!step) break; // not an integer minor: left to the validator
+      doc = step(doc);
+      migrated = true;
+    }
   }
   return { ok: true, doc, migrated };
 }

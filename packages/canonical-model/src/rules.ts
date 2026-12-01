@@ -7,6 +7,7 @@ import type {
   TimeoutEvent,
 } from "./schema.ts";
 import { edgeInteraction } from "./schema.ts";
+import { anchorOnSide } from "./connector-geometry.ts";
 
 export interface Issue {
   code: string;
@@ -84,6 +85,15 @@ export function runRules(ctx: Ctx): void {
       ctx.error("ref.unknown_node", `/diagram/edges/${i}/to`, `unknown node "${e.to}"`);
     if (e.from === e.to)
       ctx.error("edge.self_loop", `/diagram/edges/${i}`, "self-loop edges are not supported");
+    for (const key of ["fromAnchor", "toAnchor"] as const) {
+      const a = e[key];
+      if (a && !anchorOnSide(a))
+        ctx.error(
+          "edge.anchor_off_side",
+          `/diagram/edges/${i}/${key}`,
+          `anchor (${a.x}, ${a.y}) is not on the ${a.side} side of the node frame`,
+        );
+    }
   });
   const groupIds = new Set<string>();
   groups.forEach((g, i) => {

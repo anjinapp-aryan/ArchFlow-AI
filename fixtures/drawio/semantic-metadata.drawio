@@ -1,0 +1,96 @@
+<mxfile host="app.diagrams.net">
+  <!--
+    ArchFlow fixture: draw.io semantic metadata (UserObject attributes), cloud-icon kinds and
+    strict label inference. Hand-written for tests; icon style names are the ones the draw.io
+    shape libraries emit (jgraph/drawio 44dc33fb, Sidebar-AWS4/Azure/Azure2/GCP2/Kubernetes).
+  -->
+  <diagram id="semantics" name="Semantic metadata">
+    <mxGraphModel>
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <!-- explicit kinds (UserObject) win over everything -->
+        <UserObject label="Web Browser" kind="client" id="browser">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+            <mxGeometry x="20" y="200" width="120" height="60" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <UserObject label="Edge Proxy" kind="Load Balancer" owner="platform-team" id="edge">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+            <mxGeometry x="200" y="200" width="120" height="60" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <!-- role word: a service, not a user / queue -->
+        <mxCell id="usersvc" value="User Service" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="380" y="200" width="120" height="60" as="geometry" />
+        </mxCell>
+        <!-- cloud icons -->
+        <mxCell id="redis" value="Sessions" style="sketch=0;outlineConnect=0;html=1;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.elasticache;" vertex="1" parent="1">
+          <mxGeometry x="560" y="80" width="78" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="sqs" value="Orders" style="sketch=0;outlineConnect=0;html=1;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.sqs;" vertex="1" parent="1">
+          <mxGeometry x="560" y="200" width="78" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="cosmos" value="Catalog" style="image;aspect=fixed;html=1;image=img/lib/azure2/databases/Azure_Cosmos_DB.svg;" vertex="1" parent="1">
+          <mxGeometry x="560" y="320" width="64" height="64" as="geometry" />
+        </mxCell>
+        <mxCell id="gclb" value="Global LB" style="sketch=0;html=1;aspect=fixed;shape=mxgraph.gcp2.load_balancing;" vertex="1" parent="1">
+          <mxGeometry x="200" y="60" width="60" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="ing" value="ING" style="aspect=fixed;sketch=0;html=1;dashed=0;shape=mxgraph.kubernetes.icon2;prIcon=ing" vertex="1" parent="1">
+          <mxGeometry x="200" y="340" width="50" height="48" as="geometry" />
+        </mxCell>
+        <!-- label keyword and ambiguity -->
+        <mxCell id="pg" value="PostgreSQL" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="740" y="320" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="mixed" value="Redis DB" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="740" y="80" width="120" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="worker" value="Kafka Consumer" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+          <mxGeometry x="740" y="200" width="120" height="60" as="geometry" />
+        </mxCell>
+        <!-- invalid metadata on a shape -->
+        <UserObject label="Billing" kind="mainframe" timeout="soon" isolates_failure="maybe" id="billing">
+          <mxCell style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1">
+            <mxGeometry x="380" y="340" width="120" height="60" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <!-- connectors -->
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="browser" target="edge">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <UserObject label="" timeout="2s" isolates_failure="true" id="e2">
+          <mxCell style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="edge" target="usersvc">
+            <mxGeometry relative="1" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="usersvc" target="redis">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- async=true on a solid line: explicitly asynchronous -->
+        <UserObject label="order placed" async="true" id="e4">
+          <mxCell style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="usersvc" target="sqs">
+            <mxGeometry relative="1" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <!-- async=false on a dashed line: explicitly synchronous -->
+        <UserObject label="read catalog" async="false" id="e5">
+          <mxCell style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;dashed=1;" edge="1" parent="1" source="usersvc" target="cosmos">
+            <mxGeometry relative="1" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <!-- dashed with no attribute: inferred asynchronous (unchanged behaviour) -->
+        <mxCell id="e6" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;dashed=1;" edge="1" parent="1" source="usersvc" target="pg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- invalid async value: line style decides -->
+        <UserObject label="" async="sometimes" id="e7">
+          <mxCell style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;" edge="1" parent="1" source="usersvc" target="billing">
+            <mxGeometry relative="1" as="geometry" />
+          </mxCell>
+        </UserObject>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

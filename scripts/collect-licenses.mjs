@@ -87,6 +87,11 @@ items.push(
     join(nm, "@dagrejs", "graphlib", "LICENSE"),
     "@dagrejs/graphlib 4.0.6 - dependency of dagre",
   ],
+  [
+    "drawio-Apache-2.0.txt",
+    join(root, "scripts", "license-sources", "drawio-44dc33fb-LICENSE.txt"),
+    "draw.io (jgraph/drawio 44dc33fb1ec64c9675b4346e667191a4e0de24de) - shape-library style names (icon-to-kind table) and the ported connection-point algorithm (drawio-anchors.ts); see THIRD_PARTY_NOTICES.md",
+  ],
 );
 
 // Upstream checkouts carry platform line endings (CRLF on Windows with core.autocrlf), so copy

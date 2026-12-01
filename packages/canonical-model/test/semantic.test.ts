@@ -150,6 +150,8 @@ describe("semantic validation: baseline", () => {
 
 /** One mutation per error code. The meta-test below forces coverage of the whole catalog. */
 const NEGATIVE: Record<string, (d: Doc) => void> = {
+  "edge.anchor_off_side": (d) =>
+    void (d.diagram.edges[0]!["fromAnchor"] = { side: "right", x: 0.5, y: 0.5 }),
   "edge.self_loop": (d) => void d.diagram.edges.push({ id: "x", from: "a", to: "a" }),
   "event.beyond_scenario": (d) => void (ev(d, "q1").t = 9800),
   "event.invalid_duration": (d) => void (ev(d, "q1").durationMs = 0.5),

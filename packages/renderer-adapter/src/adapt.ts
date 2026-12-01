@@ -1,5 +1,6 @@
 import {
   TITLE_FONT_PX,
+  anchorPort,
   sidePort,
   titleRoom,
   titleWidth,
@@ -18,6 +19,7 @@ import {
 import { PROBE_PACKET, connectorStyle, packetLook } from "./connector-style.ts";
 import { THEMES, type ThemeId } from "./themes.ts";
 import { DIM_HOLD_EFFECT, dimSteps } from "./dim.ts";
+import { anchoredOrthogonalRoute } from "./anchors.ts";
 
 export interface AdaptError {
   /** `validation.*` (input invalid) or `unsupported.*` (valid input the engine cannot represent). */
@@ -143,6 +145,10 @@ export function adaptValidated(doc: CanonicalDocument, options: AdaptOptions = {
     const onCenter =
       Math.abs(at.y - (n.y + n.h / 2)) < 0.5 || Math.abs(at.x - (n.x + n.w / 2)) < 0.5;
     if (onCenter) return undefined;
+    return addPort(n, at);
+  };
+  /** Engine port at absolute point `at` on node `n` (shared with identical ports). */
+  const addPort = (n: EngineNode, at: { x: number; y: number }): string => {
     n.ports ??= [];
     const dx = Math.round((at.x - n.x) * 100) / 100;
     const dy = Math.round((at.y - n.y) * 100) / 100;
@@ -164,10 +170,26 @@ export function adaptValidated(doc: CanonicalDocument, options: AdaptOptions = {
     const none = "none";
     const startHead = e.direction === "backward" || e.direction === "both" ? e.arrowHead : none;
     const endHead = e.direction === "forward" || e.direction === "both" ? e.arrowHead : none;
-    const wps = e.waypoints ?? [];
+    // canonical anchors (minor 3) become engine ports for every routing; an anchored orthogonal
+    // connector also gets its perpendicular jetty (anchors.ts). Without anchors: as before.
+    const a = nodeById.get(e.from)!;
+    const b = nodeById.get(e.to)!;
+    const anchored = e.fromAnchor !== undefined || e.toAnchor !== undefined;
+    const wps =
+      anchored && e.routing === "orthogonal"
+        ? anchoredOrthogonalRoute(a, b, e.fromAnchor, e.toAnchor, e.waypoints ?? [])
+        : (e.waypoints ?? []);
     const ortho = e.routing === "orthogonal" && wps.length > 0;
-    const fromPort = ortho ? portFor(e.from, wps[0]!) : undefined;
-    const toPort = ortho ? portFor(e.to, wps[wps.length - 1]!) : undefined;
+    const fromPort = e.fromAnchor
+      ? addPort(a, anchorPort(a, e.fromAnchor))
+      : ortho
+        ? portFor(e.from, wps[0]!)
+        : undefined;
+    const toPort = e.toAnchor
+      ? addPort(b, anchorPort(b, e.toAnchor))
+      : ortho
+        ? portFor(e.to, wps[wps.length - 1]!)
+        : undefined;
     const base = {
       strokeStyle: e.stroke,
       arrowEnd: endHead,

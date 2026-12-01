@@ -45,7 +45,8 @@ afterAll(async () => {
 describe("importers in a real browser", () => {
   it("the browser bundle is small and has no eval/new Function", () => {
     const gz = gzipSync(bundle).length;
-    expect(gz).toBeLessThan(60_000);
+    // budget raised from 60,000 for draw.io connection points (A1), approved 2026-11-30
+    expect(gz).toBeLessThan(64_000);
     expect(bundle).not.toMatch(/\beval\(|new Function\(/);
   });
 
