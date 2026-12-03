@@ -1,3 +1,8 @@
+import {
+  NODE_KINDS,
+  PRESENTATION_THEMES,
+  type PresentationThemeId,
+} from "@archflow/canonical-model";
 import { CONNECTOR_COLORS } from "./connector-style.ts";
 
 /**
@@ -12,14 +17,16 @@ import { CONNECTOR_COLORS } from "./connector-style.ts";
  *
  * `default` adds nothing to the document: it is today's appearance, byte for byte.
  *
+ * `blueprint`, `midnight` and `mono` are document-local design systems (`library`).
+ *
  * `palette` repeats the engine colours ArchFlow relies on (from `Model/Library.cpp` and
  * `Model/Catalog.cpp` at the pinned revision) so contrast can be checked in tests; a browser test
  * confirms the engine really draws with them. Two values deliberately differ from the engine's
  * built-in look, both for contrast (see `overrides`).
  */
 
-export const THEME_IDS = ["default", "light", "dark", "blueprint", "high-contrast"] as const;
-export type ThemeId = (typeof THEME_IDS)[number];
+export const THEME_IDS = PRESENTATION_THEMES;
+export type ThemeId = PresentationThemeId;
 
 export interface ConnectorPalette {
   async: string;
@@ -27,6 +34,13 @@ export interface ConnectorPalette {
   monitoringLabel: string;
   response: string;
 }
+
+export interface StateColors {
+  fill: string;
+  ring: string;
+}
+
+export type PacketColorVariant = "request" | "response" | "retry" | "error" | "success" | "event";
 
 export interface ThemeSpec {
   id: ThemeId;
@@ -49,11 +63,14 @@ export interface ThemeSpec {
     edge: string;
     text: string;
     edgeLabel: string;
+    /** Second line of a node (subtitle or state name), drawn by the engine at 85 % opacity. */
+    subtitle?: string;
+    /** Packet and packet-label colour per variant. */
+    variants?: Record<PacketColorVariant, string>;
     /** Node fill and ring per state. */
-    states: Record<
-      "ok" | "active" | "busy" | "warn" | "down" | "success",
-      { fill: string; ring: string }
-    >;
+    states: Record<"ok" | "active" | "busy" | "warn" | "down" | "success", StateColors> & {
+      disabled?: StateColors;
+    };
   };
   /** Where ArchFlow deliberately departs from the engine's built-in design system, and why. */
   overrides: string[];
@@ -66,14 +83,183 @@ const CATALOG_STATES = {
   warn: { fill: "#b45309", ring: "#fb923c" },
   down: { fill: "#7f1d1d", ring: "#ef4444" },
   success: { fill: "#166534", ring: "#22c55e" },
+  disabled: { fill: "#1f2937", ring: "#4b5563" },
 };
+
+/** Engine packet colours when a design system names none (`Model/Catalog.cpp`). */
+const CATALOG_VARIANTS: Record<PacketColorVariant, string> = {
+  request: "#60a5fa",
+  response: "#34d399",
+  retry: "#fbbf24",
+  error: "#f87171",
+  success: "#4ade80",
+  event: "#c084fc",
+};
+
+/** Engine subtitle colour when a design system names none (`Engine/Scene.cpp` kSubtitle). */
+const ENGINE_SUBTITLE = "#b7c6e4";
 
 const DARK_PALETTE = {
   background: "#0a111f",
   edge: "#5f7196",
   text: "#f2f6ff",
   edgeLabel: "#9fb3d6",
+  subtitle: ENGINE_SUBTITLE,
+  variants: CATALOG_VARIANTS,
   states: CATALOG_STATES,
+};
+
+/** Every colour of an ArchFlow-defined theme; its design system, scene and palette derive from it. */
+interface ThemeTokens {
+  background: string;
+  surface: string;
+  border: string;
+  edge: string;
+  edgeLabel: string;
+  text: string;
+  subtitle: string;
+  primary: string;
+  secondary: string;
+  info: string;
+  success: string;
+  warning: string;
+  danger: string;
+  connectors: ConnectorPalette;
+  variants: Record<PacketColorVariant, string>;
+  states: Record<keyof typeof CATALOG_STATES, StateColors>;
+  /** Replaces every element's accent bar colour (the engine's defaults are multicoloured). */
+  accent?: string;
+}
+
+function localTheme(id: ThemeId, label: string, t: ThemeTokens): ThemeSpec {
+  const designSystem = `archflow-${id}`;
+  const scene = { background: t.background, edgeColor: t.edge, textColor: t.text };
+  return {
+    id,
+    label,
+    designSystem,
+    library: {
+      id: designSystem,
+      label: `${label} (ArchFlow)`,
+      ...scene,
+      grid: false,
+      subtitleColor: t.subtitle,
+      colors: {
+        surface: t.surface,
+        "surface-alt": t.background,
+        border: t.border,
+        text: t.text,
+        muted: t.subtitle,
+        primary: t.primary,
+        secondary: t.secondary,
+        success: t.success,
+        warning: t.warning,
+        danger: t.danger,
+        info: t.info,
+        accent: t.primary,
+      },
+      states: t.states,
+      variants: t.variants,
+      node: { cornerRadius: 10, strokeWidth: 1.5, shadow: false },
+      edge: { width: 2, labelColor: t.edgeLabel },
+      ...(t.accent
+        ? { elements: Object.fromEntries(NODE_KINDS.map((k) => [k, { accent: t.accent }])) }
+        : {}),
+    },
+    scene,
+    fontFamily: "",
+    connectors: t.connectors,
+    palette: {
+      background: t.background,
+      edge: t.edge,
+      text: t.text,
+      edgeLabel: t.edgeLabel,
+      subtitle: t.subtitle,
+      variants: t.variants,
+      states: t.states,
+    },
+    overrides: [],
+  };
+}
+
+const MIDNIGHT: ThemeTokens = {
+  background: "#050816",
+  surface: "#121a33",
+  border: "#5d73ab",
+  edge: "#7f93c4",
+  edgeLabel: "#b6c6ee",
+  text: "#f5f8ff",
+  subtitle: "#c0ceee",
+  primary: "#7aa2ff",
+  secondary: "#c89bff",
+  info: "#38bdf8",
+  success: "#34d399",
+  warning: "#fbbf24",
+  danger: "#ff5c6c",
+  connectors: {
+    async: "#c89bff",
+    monitoring: "#2dd4bf",
+    monitoringLabel: "#5eead4",
+    response: "#98a6c8",
+  },
+  variants: {
+    request: "#7aa2ff",
+    response: "#34d399",
+    retry: "#fbbf24",
+    error: "#ff7a85",
+    success: "#4ade80",
+    event: "#c89bff",
+  },
+  states: {
+    ok: { fill: "#121a33", ring: "#5d73ab" },
+    active: { fill: "#1e3f9e", ring: "#7aa2ff" },
+    busy: { fill: "#4d3a0a", ring: "#fbbf24" },
+    warn: { fill: "#6b2e06", ring: "#fb923c" },
+    down: { fill: "#6e0f1f", ring: "#ff5c6c" },
+    success: { fill: "#0c4a35", ring: "#34d399" },
+    disabled: { fill: "#0b1022", ring: "#56628a" },
+  },
+};
+
+/** Greys told apart by lightness; amber and red only where something is wrong or retried. */
+const MONO: ThemeTokens = {
+  background: "#0e0e10",
+  surface: "#1c1c1f",
+  border: "#75757c",
+  edge: "#8e8e95",
+  edgeLabel: "#c4c4ca",
+  text: "#f4f4f5",
+  subtitle: "#d4d4d8",
+  primary: "#d4d4d8",
+  secondary: "#a1a1aa",
+  info: "#c4c4ca",
+  success: "#e4e4e7",
+  warning: "#f5b000",
+  danger: "#ff5c5c",
+  connectors: {
+    async: "#d4d4d8",
+    monitoring: "#a1a1aa",
+    monitoringLabel: "#b4b4bb",
+    response: "#7c7c84",
+  },
+  variants: {
+    request: "#e4e4e7",
+    response: "#a1a1aa",
+    retry: "#f5b000",
+    error: "#ff6b6b",
+    success: "#ffffff",
+    event: "#c4c4ca",
+  },
+  states: {
+    ok: { fill: "#1c1c1f", ring: "#75757c" },
+    active: { fill: "#47474e", ring: "#ffffff" },
+    busy: { fill: "#36363c", ring: "#a8a8b0" },
+    warn: { fill: "#4a3200", ring: "#f5b000" },
+    down: { fill: "#5c1111", ring: "#ff5c5c" },
+    success: { fill: "#2c2c31", ring: "#d4d4d8" },
+    disabled: { fill: "#151517", ring: "#66666d" },
+  },
+  accent: "#8e8e95",
 };
 
 export const THEMES: Readonly<Record<ThemeId, ThemeSpec>> = {
@@ -113,6 +299,15 @@ export const THEMES: Readonly<Record<ThemeId, ThemeSpec>> = {
       edge: "#64748b",
       text: "#0f172a",
       edgeLabel: "#475569",
+      subtitle: "#64748b",
+      variants: {
+        request: "#2563eb",
+        response: "#059669",
+        retry: "#d97706",
+        error: "#dc2626",
+        success: "#16a34a",
+        event: "#9333ea",
+      },
       states: {
         ok: { fill: "#ffffff", ring: "#cbd5e1" },
         active: { fill: "#dbeafe", ring: "#3b82f6" },
@@ -120,6 +315,7 @@ export const THEMES: Readonly<Record<ThemeId, ThemeSpec>> = {
         warn: { fill: "#ffedd5", ring: "#f97316" },
         down: { fill: "#fee2e2", ring: "#ef4444" },
         success: { fill: "#dcfce7", ring: "#22c55e" },
+        disabled: { fill: "#f1f5f9", ring: "#cbd5e1" },
       },
     },
     overrides: ["scene edge colour #64748b instead of #94a3b8 (contrast 2.4:1 -> 4.5:1)"],
@@ -179,6 +375,8 @@ export const THEMES: Readonly<Record<ThemeId, ThemeSpec>> = {
       edge: "#cfe8ff",
       text: "#ffffff",
       edgeLabel: "#cfe8ff",
+      subtitle: "#a9d1ff",
+      variants: CATALOG_VARIANTS,
       states: {
         ok: { fill: "#0f4c8a", ring: "#e6f3ff" },
         active: { fill: "#1d6fbf", ring: "#ffffff" },
@@ -186,6 +384,7 @@ export const THEMES: Readonly<Record<ThemeId, ThemeSpec>> = {
         warn: { fill: "#6b3a12", ring: "#fdba74" },
         down: { fill: "#8b1111", ring: "#ff6b6b" },
         success: { fill: "#14532d", ring: "#86efac" },
+        disabled: { fill: "#0b3a6e", ring: "#7aa7d6" },
       },
     },
     overrides: [
@@ -209,6 +408,15 @@ export const THEMES: Readonly<Record<ThemeId, ThemeSpec>> = {
       edge: "#ffffff",
       text: "#ffffff",
       edgeLabel: "#ffffff",
+      subtitle: "#e5e5e5",
+      variants: {
+        request: "#4da3ff",
+        response: "#33ff77",
+        retry: "#ffd400",
+        error: "#ff3b3b",
+        success: "#33ff77",
+        event: "#d08cff",
+      },
       states: {
         ok: { fill: "#000000", ring: "#ffffff" },
         active: { fill: "#003a8c", ring: "#4da3ff" },
@@ -216,10 +424,13 @@ export const THEMES: Readonly<Record<ThemeId, ThemeSpec>> = {
         warn: { fill: "#663300", ring: "#ff9900" },
         down: { fill: "#7a0000", ring: "#ff3b3b" },
         success: { fill: "#004d1a", ring: "#33ff77" },
+        disabled: { fill: "#1a1a1a", ring: "#808080" },
       },
     },
     overrides: [],
   },
+  midnight: localTheme("midnight", "Midnight", MIDNIGHT),
+  mono: localTheme("mono", "Monochrome", MONO),
 };
 
 export const isThemeId = (v: unknown): v is ThemeId =>

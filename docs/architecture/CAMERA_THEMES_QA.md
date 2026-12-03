@@ -103,6 +103,10 @@ Code: `packages/renderer-adapter/src/themes.ts`, adapter option `theme`.
 - **Engine check.** A browser test confirms the engine paints the assumed background and state fills. ArchFlow's painter equals the upstream player pixel for pixel in every theme.
 - **Light theme limitation.** The light theme's node outline in the normal state (`#cbd5e1` on `#f6f8fc`) is faint. It comes from the engine's built-in, and the node fill, accent bar and title carry the node.
 
+- **Midnight and Monochrome.** Document-local design systems (`archflow-midnight`, `archflow-mono`) derived from one token object each.
+- **Contrast warnings.** `contrast.ts` checks the colours a document actually uses and reports pairs below WCAG 2 minimums in the Diagnostics tab. It never changes a colour. Some existing themes report subtitle (and, for Light, packet-label) warnings: those are the engine's own colours.
+- **Story camera.** In story mode the camera follows the chapters' keyframes (`story.ts`, an ordinary camera plan), also for small diagrams. The **Auto camera** switch turns it off like the automatic camera.
+
 ## Dim inactive components (off by default)
 
 Code: `packages/renderer-adapter/src/dim.ts`, adapter option `dimInactive`.

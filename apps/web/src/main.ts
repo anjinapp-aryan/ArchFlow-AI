@@ -17,10 +17,19 @@ import {
   type SourceKind,
   type UserScenarioOptions,
 } from "./pipeline.ts";
-import { edgePath, isThemeId, type CameraPlan, type ThemeId } from "@archflow/renderer-adapter";
+import { applyGeometryFix } from "./geometry-fix.ts";
+import { qualityFindings, renderQuality, type Finding } from "./quality-ui.ts";
+import { StoryEditor } from "./story-ui.ts";
+import {
+  chapterStart,
+  drawnPath,
+  isThemeId,
+  type CameraPlan,
+  type ThemeId,
+} from "@archflow/renderer-adapter";
 import { describeIssue, summarizeIssues } from "./diagnostics.ts";
 import { locateIssue, type IssueLocation } from "./locate.ts";
-import type { CanonicalDocument } from "@archflow/canonical-model";
+import { validateCanonical, type CanonicalDocument, type Story } from "@archflow/canonical-model";
 import { Player } from "./player.ts";
 import { needsReplaceConfirmation, progressText, requestInstructions } from "./ai.ts";
 import { SAMPLES, type Sample } from "./samples.ts";
@@ -147,6 +156,11 @@ let times: number[] = [0];
 let player: Player | undefined;
 let exporting: AbortController | undefined;
 let lastVideoUrl: string | undefined;
+let story: StoryEditor | undefined;
+/** The source the current animation was made from, and the layout fixes applied to it. */
+let sourceKey = "";
+const layoutFixes = new Map<string, string[]>();
+let beforeFix: Prepared[] = [];
 
 // --- small helpers --------------------------------------------------------------------------
 
@@ -199,9 +213,10 @@ function setKind(k: SourceKind): void {
   ui.hint.textContent = HINTS[k];
 }
 
-type SideTab = "diagram" | "scenario" | "diagnostics";
+const SIDE_TABS = ["diagram", "scenario", "story", "diagnostics"] as const;
+type SideTab = (typeof SIDE_TABS)[number];
 function selectSideTab(name: SideTab, focus = false): void {
-  for (const t of ["diagram", "scenario", "diagnostics"] as const) {
+  for (const t of SIDE_TABS) {
     const tab = $<HTMLButtonElement>(`side-tab-${t}`);
     const on = t === name;
     tab.setAttribute("aria-selected", String(on));
@@ -425,18 +440,38 @@ async function convertLine(): Promise<void> {
 // --- running the pipeline -------------------------------------------------------------------
 
 async function run(options: UserScenarioOptions | undefined, keepControls: boolean): Promise<void> {
-  if (!player) return;
+  if (!player || exportBlocks()) return;
   ui.animate.disabled = true;
   ui.apply.disabled = true;
   const busy = setTimeout(() => (ui.busy.hidden = false), 150);
   try {
-    const r = await prepare(kind, ui.source.value, options ?? {}, player.measureTitle, style());
+    const key = `${kind}\u0000${ui.source.value}`;
+    let r = await prepare(kind, ui.source.value, options ?? {}, player.measureTitle, style());
+    // a new source may ask for its own look; re-animating the same source keeps the user's choice
+    const look = r.ok && key !== sourceKey ? r.diagram.presentation : undefined;
+    if (look) {
+      ui.theme.value = look.theme ?? "default";
+      ui.dim.checked = look.dimInactive ?? false;
+      r = await prepare(kind, ui.source.value, options ?? {}, player.measureTitle, style());
+    }
+    // the story and the look are edited here; the animated document carries neither
+    const told = r.ok ? r.document.story : undefined;
+    if (r.ok) {
+      const plain = { ...r.document };
+      delete plain.story;
+      delete plain.presentation;
+      r = { ...r, document: plain };
+    }
     showIssues(r.issues, r.ok ? r.document : undefined);
     if (!r.ok) {
       ui.origin.textContent = "Fix the errors in Diagnostics, then animate again.";
       setStale(true);
       return;
     }
+    sourceKey = key;
+    const fixed = replayFixes(r);
+    r = fixed.prepared;
+    if (fixed.message) showIssues(r.issues, r.document);
     const loaded = player.load(r.engineJson);
     if (loaded.ok) player.setCameraDocument(r.document);
     updateZoom();
@@ -451,10 +486,12 @@ async function run(options: UserScenarioOptions | undefined, keepControls: boole
     times = eventTimes(r.document);
     ui.placeholder.hidden = true;
     fillScenarioControls(r, keepControls ? options : (options ?? undefined));
-    ui.seek.max = String(player.durationMs);
-    drawTicks(r);
+    story!.setDocument(r.document, told);
+    player.setStory(story!.shown);
+    refreshTimeline();
     showDocument(r);
     updateExportInfo();
+    refreshQuality(fixed.message);
     player.loop = ui.loop.checked;
     player.speed = Number(ui.speed.value);
     // with "reduce motion" the animation waits for the play button instead of starting itself
@@ -501,6 +538,165 @@ function drawTicks(r: Prepared): void {
   );
 }
 
+/** Seek range, event stepping and timeline marks: of the animation, or of the story's chapters. */
+function refreshTimeline(): void {
+  if (!player || !current) return;
+  const shown = story?.shown;
+  times = shown
+    ? shown.chapters.map((_, i) => chapterStart(shown, i))
+    : eventTimes(current.document);
+  ui.seek.max = String(player.durationMs);
+  if (shown) {
+    ui.ticks.replaceChildren(
+      ...times.map((t, i) => {
+        const s = el("span", "chapter");
+        s.style.left = `${(t / player!.durationMs) * 100}%`;
+        s.title = shown.chapters[i]!.title;
+        return s;
+      }),
+    );
+  } else drawTicks(current);
+  ui.prev.title = shown ? "Previous chapter (Shift+←)" : "Previous event (Shift+←)";
+  ui.next.title = shown ? "Next chapter (Shift+→)" : "Next event (Shift+→)";
+  ui.prev.setAttribute("aria-label", shown ? "Previous chapter" : "Previous event");
+  ui.next.setAttribute("aria-label", shown ? "Next chapter" : "Next event");
+  document.body.classList.toggle("telling", shown !== undefined);
+}
+
+function showStory(shown: Story | undefined, how: { seek?: number; play?: boolean }): void {
+  if (!player || !current) return;
+  const playing = player.isPlaying;
+  if (how.play) {
+    // a preview shows the authored camera, not a leftover manual view or highlight
+    clearFocus(false);
+    player.resetView();
+    setAutoCamera(true);
+  }
+  player.setStory(shown);
+  if (how.seek !== undefined) player.seek(how.seek);
+  if (how.play || playing) player.play();
+  refreshTimeline();
+  updateZoom();
+  updateExportInfo();
+}
+
+// --- layout and readability -----------------------------------------------------------------
+
+function refreshQuality(message = ""): void {
+  if (!player || !current) return;
+  const doc = current.document;
+  renderQuality(
+    qualityFindings(doc, style().theme!, player.measureTitle),
+    { message, canUndo: beforeFix.length > 0 },
+    {
+      show: (f) => focusIssue({ nodes: f.nodes, edges: f.edges }, doc, f.code),
+      fix: fixLayout,
+      undo: undoFix,
+    },
+  );
+}
+
+/** The prepared animation with `document` in place of its own, in the current style. */
+function withDocument(p: Prepared, document: CanonicalDocument): Prepared | undefined {
+  const r = restyled(document, style(), player!.measureTitle);
+  if (!r.ok) return undefined;
+  // the validator's own layout warnings describe positions: take them from this version
+  const checked = validateCanonical(document);
+  const issues: Issue[] = [
+    ...p.issues.filter((i) => !i.code.includes("geometry.")),
+    ...checked.warnings
+      .filter((w) => w.code.startsWith("geometry."))
+      .map((w): Issue => ({ level: "warning", code: w.code, message: w.message, source: w.path })),
+  ];
+  return { ...p, document, issues, engineJson: r.engineJson };
+}
+
+/** Apply the fixes chosen earlier for this source again (they are not part of the source). */
+function replayFixes(p: Prepared): { prepared: Prepared; message: string } {
+  beforeFix = [];
+  let prepared = p;
+  let applied = 0;
+  for (const id of layoutFixes.get(sourceKey) ?? []) {
+    const f = qualityFindings(prepared.document, "default", player!.measureTitle).find(
+      (x) => x.id === id,
+    );
+    if (!f) continue;
+    const r = applyGeometryFix(prepared.document, f, { measureTitle: player!.measureTitle });
+    const next = r.ok ? withDocument(prepared, r.doc) : undefined;
+    if (!next) continue;
+    beforeFix.push(prepared);
+    prepared = next;
+    applied++;
+  }
+  return {
+    prepared,
+    message: applied
+      ? `${applied} layout adjustment${applied === 1 ? "" : "s"} applied. The source text is unchanged.`
+      : "",
+  };
+}
+
+/** Load another version of the current diagram, keeping position, play state and story. */
+function reload(next: Prepared): boolean {
+  if (!player) return false;
+  const at = player.time;
+  const playing = player.isPlaying;
+  clearFocus(); // leaves a highlighted view, with the automatic camera as it was
+  const loaded = player.load(next.engineJson);
+  if (!loaded.ok) {
+    showIssues(
+      [...next.issues, { level: "error", code: "engine.load", message: loaded.error }],
+      next.document,
+    );
+    return false;
+  }
+  current = next;
+  player.setCameraDocument(next.document);
+  story!.updateDocument(next.document);
+  player.setStory(story!.shown);
+  player.seek(at);
+  if (playing) player.play();
+  refreshTimeline();
+  updateZoom();
+  updateExportInfo();
+  return true;
+}
+
+function fixLayout(f: Finding): void {
+  if (!current || !f.fix || exportBlocks()) return;
+  const r = applyGeometryFix(current.document, f as Parameters<typeof applyGeometryFix>[1], {
+    measureTitle: player!.measureTitle,
+  });
+  if (!r.ok) return refreshQuality(`Not changed: ${r.reason}`);
+  const before = current;
+  const next = withDocument(before, r.doc);
+  if (!next || !reload(next)) return refreshQuality("Not changed: the result cannot be animated.");
+  beforeFix.push(before);
+  layoutFixes.set(sourceKey, [...(layoutFixes.get(sourceKey) ?? []), f.id]);
+  showIssues(next.issues, next.document);
+  refreshQuality("Layout adjusted. The source text is unchanged; Download JSON keeps the change.");
+}
+
+function undoFix(): void {
+  if (exportBlocks()) return;
+  const last = beforeFix[beforeFix.length - 1];
+  // restyle: the theme may have changed since that version was kept
+  const before = last && withDocument(last, last.document);
+  if (!before || !reload(before)) return;
+  beforeFix.pop();
+  layoutFixes.set(sourceKey, (layoutFixes.get(sourceKey) ?? []).slice(0, -1));
+  showIssues(before.issues, before.document);
+  refreshQuality("Layout adjustment undone.");
+}
+
+/** While a video renders, the animation it renders must not be replaced. */
+function exportBlocks(): boolean {
+  if (!exporting) return false;
+  setExportMsg("A video is being exported. Wait for it to finish, or cancel it first.", "error");
+  if (!ui.exportDialog.open) ui.exportDialog.showModal();
+  return true;
+}
+
 const style = (): RenderStyle => ({
   theme: isThemeId(ui.theme.value) ? (ui.theme.value as ThemeId) : "default",
   dimInactive: ui.dim.checked,
@@ -508,7 +704,7 @@ const style = (): RenderStyle => ({
 
 /** Switch theme or dimming of the current animation, keeping its position and play state. */
 function applyStyle(): void {
-  if (!player || !current) return;
+  if (!player || !current || exportBlocks()) return;
   const r = restyled(current.document, style(), player.measureTitle);
   if (!r.ok) {
     showIssues([...current.issues, ...r.issues], current.document);
@@ -525,7 +721,10 @@ function applyStyle(): void {
     return;
   }
   player.setCameraDocument(current.document);
+  player.setStory(story!.shown);
   if (focused) player.setHighlight(focused.highlight);
+  current = { ...current, engineJson: r.engineJson };
+  refreshQuality();
   player.seek(at);
   if (playing) player.play();
   updateZoom();
@@ -546,7 +745,7 @@ function focusIssue(loc: IssueLocation, doc: CanonicalDocument, title: string): 
   const paths = loc.edges
     .map((id) => doc.diagram.edges.find((e) => e.id === id))
     .filter((e) => e !== undefined)
-    .map((e) => edgePath(doc, e).pts);
+    .map((e) => drawnPath(doc, e).pts);
   const xs = [...rects.flatMap((r) => [r.x, r.x + r.w]), ...paths.flat().map((p) => p.x)];
   const ys = [...rects.flatMap((r) => [r.y, r.y + r.h]), ...paths.flat().map((p) => p.y)];
   if (!xs.length) return;
@@ -645,6 +844,7 @@ let lastTimeText = "";
 function updateTransport(): void {
   if (!player) return;
   const t = player.time;
+  story?.markPlaying(t);
   if (document.activeElement !== ui.seek) ui.seek.value = String(t);
   const shown = `${secs(t)} / ${secs(player.durationMs)} s`;
   if (shown !== lastTimeText) {
@@ -780,8 +980,15 @@ function updateExportInfo(): void {
     : plan?.enabled
       ? `Automatic, as in playback${zoomStops(plan) ? ` (${zoomStops(plan)} close-up${zoomStops(plan) === 1 ? "" : "s"})` : " (stays on the whole diagram)"}`
       : "Whole diagram (small enough for no camera moves)";
+  const told = story?.value && story.shown ? story.value : undefined;
   const rows: [string, string][] = [
     ["Duration", `${secs(player.durationMs)} s · ${frames} frames`],
+    ...(told
+      ? ([["Story", `${told.chapters.length} chapters, with titles and captions`]] as [
+          string,
+          string,
+        ][])
+      : []),
     ["Camera", camera],
     [
       "Style",
@@ -836,7 +1043,10 @@ async function doExport(): Promise<void> {
   const [w, h] = ui.size.value.split("x").map(Number) as [number, number];
   const fps = Number(ui.fps.value);
   const format = ui.format.value as VideoFormat;
+  if (exporting) return;
+  story?.endPreview(); // the video is of the whole story
   exporting = new AbortController();
+  ui.theme.disabled = ui.dim.disabled = true;
   ui.export.disabled = true;
   ui.cancel.hidden = false;
   ui.progress.hidden = false;
@@ -858,6 +1068,7 @@ async function doExport(): Promise<void> {
         ...(camera ? { camera } : {}),
         ...(player.summary ? { summary: player.summary } : {}),
         labels: player.labels,
+        ...(player.timeline ? { timeline: player.timeline } : {}),
         format,
         width: w,
         height: h,
@@ -885,8 +1096,10 @@ async function doExport(): Promise<void> {
     const ext = blob.type.includes("mp4") ? "mp4" : "webm";
     const name = `${fileBase()}.${ext}`;
     lastVideoUrl = download(blob, name);
+    // a real-time recording has the canvas's size and rate, not the chosen ones
+    const shape = webCodecsAvailable() ? `${w}×${h}, ${fps} fps` : "recorded from the preview";
     setExportMsg(
-      `Saved ${name} (${(blob.size / 1_048_576).toFixed(1)} MB, ${w}×${h}, ${fps} fps) in ${((performance.now() - t0) / 1000).toFixed(1)} s.`,
+      `Saved ${name} (${(blob.size / 1_048_576).toFixed(1)} MB, ${shape}) in ${((performance.now() - t0) / 1000).toFixed(1)} s.`,
       "ok",
       { href: lastVideoUrl, name },
     );
@@ -895,6 +1108,7 @@ async function doExport(): Promise<void> {
     else setExportMsg(`Export failed: ${(e as Error).message}`, "error");
   } finally {
     exporting = undefined;
+    ui.theme.disabled = ui.dim.disabled = false;
     ui.export.disabled = false;
     ui.cancel.hidden = true;
     ui.progress.hidden = true;
@@ -1078,8 +1292,7 @@ function wire(): void {
   for (const b of seg.querySelectorAll<HTMLButtonElement>("button"))
     b.addEventListener("click", () => setKind(b.dataset["kind"] as SourceKind));
   const sideTabs = document.querySelector<HTMLElement>(".side-tabs")!;
-  for (const t of ["diagram", "scenario", "diagnostics"] as const)
-    $(`side-tab-${t}`).addEventListener("click", () => selectSideTab(t));
+  for (const t of SIDE_TABS) $(`side-tab-${t}`).addEventListener("click", () => selectSideTab(t));
   rovingTabs(sideTabs, (b) => selectSideTab(b.id.replace("side-tab-", "") as SideTab));
 
   ui.animate.addEventListener("click", () => {
@@ -1361,8 +1574,18 @@ function wire(): void {
   ui.format.addEventListener("change", updateExportInfo);
   ui.downloadJson.addEventListener("click", () => {
     if (!current) return;
+    const look = style();
+    const presentation = {
+      ...(look.theme !== "default" ? { theme: look.theme } : {}),
+      ...(look.dimInactive ? { dimInactive: true } : {}),
+    };
+    const saved: CanonicalDocument = {
+      ...current.document,
+      ...(Object.keys(presentation).length ? { presentation } : {}),
+      ...(story?.value ? { story: story.value } : {}),
+    };
     const url = download(
-      new Blob([JSON.stringify(current.document, null, 2) + "\n"], { type: "application/json" }),
+      new Blob([JSON.stringify(saved, null, 2) + "\n"], { type: "application/json" }),
       `${fileBase()}.archflow.json`,
     );
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
@@ -1469,6 +1692,7 @@ async function main(): Promise<void> {
   restorePrefs();
   setKind("text");
   wire();
+  story = new StoryEditor({ show: showStory });
   try {
     player = await Player.create(ui.canvas);
     player.onChange = updateTransport;

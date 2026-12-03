@@ -3,6 +3,7 @@ import { ArrayBufferTarget as Mp4Target, Muxer as Mp4Muxer } from "mp4-muxer";
 import { paintFrame, type BrowserText, type EngineHost } from "@archflow/engine-host";
 import type { CameraPlan, EndingSummary, LabelBoost } from "@archflow/renderer-adapter";
 import { cameraFrameBounds, heldNotes, labelScaler } from "./framing.ts";
+import type { Timeline } from "./overlay.ts";
 
 /**
  * Video export on the user's device. Frames are rendered directly from the engine (no screen
@@ -26,6 +27,8 @@ export interface ExportRequest {
   summary?: EndingSummary;
   /** Adaptive connector labels (same rule as playback; video px are device px). */
   labels?: readonly LabelBoost[];
+  /** Story mode: the video follows the story, as playback does. */
+  timeline?: Timeline;
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
 }
@@ -214,7 +217,8 @@ export async function exportVideo(req: ExportRequest): Promise<Blob> {
   });
 
   const frameUs = 1_000_000 / fps;
-  const total = exportFrameCount(info.durationMs, fps);
+  const durationMs = req.timeline?.durationMs ?? info.durationMs;
+  const total = exportFrameCount(durationMs, fps);
   const framing = {
     width,
     height,
@@ -227,18 +231,21 @@ export async function exportVideo(req: ExportRequest): Promise<Blob> {
     for (let i = 0; i < total; i++) {
       if (signal?.aborted) throw new DOMException("Export cancelled", "AbortError");
       if (failure) throw failure;
-      const t = exportFrameTime(i, info.durationMs, fps);
+      const t = exportFrameTime(i, durationMs, fps);
+      const at = req.timeline?.scenarioTime(t) ?? t;
+      const bounds = cameraFrameBounds(info.bounds, req.camera, t);
       paintFrame(
         ctx,
-        engine.frame(t),
+        engine.frame(at),
         {
           ...framing,
-          bounds: cameraFrameBounds(info.bounds, req.camera, t),
-          heldNotes: heldNotes(req.summary, t),
+          bounds,
+          heldNotes: heldNotes(req.summary, at),
           ...(labelScale ? { labelScale } : {}),
         },
         text,
       );
+      req.timeline?.overlay(ctx, { width, height, bounds }, t);
       const frame = new VideoFrame(canvas, {
         timestamp: Math.round(i * frameUs),
         duration: Math.round(frameUs),
@@ -251,8 +258,14 @@ export async function exportVideo(req: ExportRequest): Promise<Blob> {
         await new Promise((r) => setTimeout(r, 0)); // keep the page responsive
       }
     }
-    await encoder.flush();
+    try {
+      await encoder.flush();
+    } catch (e) {
+      throw failure ?? e; // the encoder's own error says more than the flush rejection
+    }
     if (failure) throw failure;
+    // a cancel during the flush must not still save a file
+    if (signal?.aborted) throw new DOMException("Export cancelled", "AbortError");
     if (format === "mp4") {
       const timing = h264Timing(held.map(([chunk]) => chunk.timestamp));
       held.forEach(([chunk, meta], k) =>
@@ -287,6 +300,8 @@ export async function recordRealtime(
   const rec = new MediaRecorder(stream, type ? { mimeType: type } : {});
   const chunks: Blob[] = [];
   rec.ondataavailable = (e) => chunks.push(e.data);
+  let failed = false;
+  rec.onerror = () => (failed = true);
   const done = new Promise<void>((resolve) => (rec.onstop = () => resolve()));
   rec.start(250);
   restart();
@@ -297,8 +312,12 @@ export async function recordRealtime(
       resolve();
     });
   });
-  rec.stop();
+  if (rec.state !== "inactive") rec.stop();
   await done;
+  for (const track of stream.getTracks()) track.stop();
   if (signal?.aborted) throw new DOMException("Export cancelled", "AbortError");
-  return new Blob(chunks, { type: type ?? "video/webm" });
+  // the recorder may have chosen its own container: label the file with what it really is
+  const blob = new Blob(chunks, { type: rec.mimeType || type || "video/webm" });
+  if (failed || blob.size === 0) throw new Error("This browser could not record the animation.");
+  return blob;
 }

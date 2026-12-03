@@ -219,6 +219,15 @@
           </button>
           <button
             role="tab"
+            id="side-tab-story"
+            aria-controls="pane-story"
+            aria-selected="false"
+            tabindex="-1"
+          >
+            Story
+          </button>
+          <button
+            role="tab"
             id="side-tab-diagnostics"
             aria-controls="pane-diagnostics"
             aria-selected="false"
@@ -367,6 +376,43 @@
         </section>
 
         <section
+          id="pane-story"
+          class="pane"
+          role="tabpanel"
+          aria-labelledby="side-tab-story"
+          hidden
+        >
+          <label class="check"
+            ><input type="checkbox" id="story-mode" data-k="mode" disabled /> Explain story (play
+            and export the chapters)</label
+          >
+          <div class="pane-actions">
+            <button id="story-generate" data-k="generate" disabled>Generate outline</button>
+            <button id="story-add" data-k="add" disabled>Add chapter</button>
+            <button id="story-undo" data-k="undo" disabled>Undo</button>
+          </div>
+          <p class="muted small" id="story-message" role="status" aria-live="polite"></p>
+          <p class="muted small" id="story-empty">
+            A story explains the animation chapter by chapter, with captions and camera moves.
+            Generate an outline from the diagram (no AI, nothing leaves your device) or add your own
+            chapters. Download JSON saves the story with the diagram.
+          </p>
+          <div id="story-body" hidden>
+            <div class="pane-actions">
+              <button id="story-play" data-k="play" class="primary">Preview story</button>
+              <button id="story-prev" data-k="prev">Previous</button>
+              <button id="story-next" data-k="next">Next</button>
+            </div>
+            <label class="check"
+              ><input type="checkbox" id="story-captions" data-k="captions" /> Show captions</label
+            >
+            <p class="muted small" id="story-total"></p>
+            <ol id="chapters" class="chapters" aria-label="Chapters"></ol>
+            <div id="chapter-editor" class="form" role="group" aria-label="Selected chapter"></div>
+          </div>
+        </section>
+
+        <section
           id="pane-diagnostics"
           class="pane"
           role="tabpanel"
@@ -380,6 +426,13 @@
             connectors, the scenario timing, and what the animation engine can draw. Problems and
             notes appear here.
           </p>
+          <div id="quality" class="quality" hidden>
+            <h2>Layout and readability</h2>
+            <p class="small" id="quality-count" role="status"></p>
+            <p class="muted small" id="quality-message" role="status" aria-live="polite"></p>
+            <button type="button" id="quality-undo" hidden>Undo layout adjustment</button>
+            <div id="quality-list"></div>
+          </div>
         </section>
       </aside>
       <div
@@ -473,6 +526,8 @@
                     <option value="dark">Dark</option>
                     <option value="blueprint">Blueprint</option>
                     <option value="high-contrast">High contrast</option>
+                    <option value="midnight">Midnight</option>
+                    <option value="mono">Monochrome</option>
                   </select>
                 </label>
                 <label

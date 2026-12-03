@@ -1,4 +1,4 @@
-# ArchFlow canonical model — specification (schema `archflow/canonical@1`, minor 3)
+# ArchFlow canonical model — specification (schema `archflow/canonical@1`, minor 4)
 
 Source of truth: `packages/canonical-model/src/schema.ts` (structure), `rules.ts` (semantics), `codes.ts` (issue catalog), `migrate.ts` (versioning). This document describes them; if they disagree, the code wins and this file is a bug.
 
@@ -21,11 +21,21 @@ CanonicalDocument
 │   ├─ edges[]   id, from, to, label?, direction, arrowHead, stroke, routing, curve?, waypoints?,
 │   │            interaction?, labelPos?, labelOffset? (minor 2), fromAnchor?, toAnchor? (minor 3)   (an edge IS a connector)
 │   └─ groups[]  id, label, parentId?, frame? {x, y, w, h}   (frame: minor 1)
+├─ presentation? theme?, dimInactive?          (minor 4)
+├─ story?        title?, description?, showCaptions?, chapters[]   (minor 4; see below)
 └─ scenario?
     ├─ id, name?, diagramId?, durationMs (1000..600000)
     ├─ flows[]   id, label?, description?, parentFlowId?
     └─ events[]  discriminated on `type`: packet | node_state | timeout | note
 ```
+
+### Story and presentation (minor 4)
+
+Both are optional, siblings of `scenario`, and never reach the engine: the engine document is byte-identical with or without them. Regenerating a scenario keeps them.
+
+- `presentation`: the chosen animation `theme` and `dimInactive`.
+- `story.chapters[]` (at most 50, in playing order): `id`, `title`, `description?`, `fromMs` (scenario time the chapter plays from), `toMs?` (scenario time it is held at), `durationMs`, `nodes?`, `edges?`, `captions?` (`id`, `atMs`, `durationMs`, `text`, `position?` top or bottom, `nodeId?` for a callout), `camera?` (keyframes: `atMs` plus `nodes?`, `edges?`, `groupId?`; none listed means the whole diagram), `highlights?` (`atMs`, `durationMs`, `nodes?`, `edges?`), `narration?` (speaker notes only). Times inside a chapter are relative to it. At most 40 captions, keyframes or highlights per chapter and 100 references per list.
+- A chapter without `camera` frames its components and connectors; without `highlights` it outlines them for the whole chapter.
 
 ### Identifiers
 
@@ -134,6 +144,8 @@ Errors block the renderer; warnings do not. Codes are stable API (`codes.ts`); e
 
 **Flows** — `flow.cycle`, `flow.mismatch` (an event and the event it references are in different flows), `flow.starts_before_parent`; warning `flow.empty`. Warnings `geometry.nodes_overlap` and `geometry.node_outside_group` (a node or child group not inside its group's frame).
 
+**Story (minor 4)** — `story.duplicate_id` (chapter and caption ids share one namespace), `story.unknown_node|edge|group`, `story.bad_range` (`toMs` before `fromMs`), `story.outside_chapter`, `story.captions_overlap` (same position or same callout node), `story.too_long` (over 600 s in total); warning `story.beyond_scenario` (a chapter starts after the animation ends).
+
 Result type: `{ ok, value?, errors[], warnings[] }`; each issue `{ code, path (JSON Pointer), message }`. `validateCanonical` never throws (fuzz-tested).
 
 ## 5. Versioning, compatibility, migration
@@ -155,6 +167,7 @@ Result type: `{ ok, value?, errors[], warnings[] }`; each issue `{ code, path (J
 | 1     | 2026-11-26 | optional `group.frame` (absolute rectangle, kept by importers); new warning `geometry.node_outside_group`. Minor-0 documents stay valid unchanged. |
 | 2     | 2026-11-27 | optional `edge.interaction`, `edge.labelPos`, `edge.labelOffset`; packet variant `probe`; error `packet.traffic_on_monitoring`, warning `packet.probe_off_monitoring`. Older documents stay valid and render unchanged. |
 | 3     | 2026-11-30 | optional `edge.fromAnchor`, `edge.toAnchor` (connection points); error `edge.anchor_off_side` (applies only to the new fields); explicit minor migrations 0 -> 1 -> 2 -> 3 (content unchanged, `schemaMinor` recorded). Older documents stay valid and render unchanged. |
+| 4     | 2026-12-03 | optional top-level `presentation` and `story`; errors `story.*` (new fields only), warning `story.beyond_scenario`; migration 3 -> 4 (content unchanged). Older documents stay valid and render unchanged. |
 
 ## 6. Known gaps (deliberate)
 

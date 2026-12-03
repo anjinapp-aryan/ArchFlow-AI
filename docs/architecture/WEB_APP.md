@@ -11,10 +11,12 @@ Static single-page app. Everything happens on the user's device: import, scenari
 | Playback | Play/pause, frame step (`,` `.`), ±1 s (←/→), previous/next event (Shift+←/→, ⏮ ⏭), seek bar, Home/End, speed 0.25×–4×, loop. Click the animation to toggle |
 | Auto camera | On by default. In diagrams with more than 6 components the view follows what is happening (zoom up to 2.2×, each stop held at least 1 s, one move at a time, starts and ends on the whole diagram) and video export uses the same camera. A manual zoom or pan switches it off; tick **Auto camera** to resume. See [CAMERA_THEMES_QA.md](CAMERA_THEMES_QA.md) |
 | Zoom | Mouse wheel (zooms at the cursor), − / Fit / + buttons, keys `+` `-` `0`, double-click to fit, drag to pan, up to 8×. Large diagrams stay readable. Export renders the whole diagram, or follows the auto camera when it is on |
-| Theme | Default (today's look), Light, Dark, Blueprint, High contrast: the engine's own design systems; used by playback and export. **Dim inactive** (off by default) fades components not involved in what is happening |
+| Theme | Default (today's look), Light, Dark, Blueprint, High contrast, Midnight, Monochrome: engine design systems; used by playback and export. **Dim inactive** (off by default) fades components not involved in what is happening |
+| Layout and readability | Diagnostics tab, below the source messages: geometry (`layout.*`) and contrast (`contrast.*`) findings grouped by severity, "Show on diagram", and for some layout findings a fix with undo. Fixes change the animated document and the JSON download, never the source text |
+| Story | Story tab: chapters with captions, callouts, camera keyframes and highlights; generate an outline without AI, edit, reorder, undo, preview one chapter or all; video export follows the story. Saved in the JSON download (`story`, `presentation`) |
 | Messages | Every importer, validator, synthesizer and adapter warning or error with its stable code and source location |
 | Export | WebM (VP9 by default) or MP4 (H.264, offered only if the browser can encode it). 1280×720, 1920×1080 or 1080×1080, at 30 or 60 fps. Rendered frame by frame (no screen capture, no waiting): about 0.5–1 s for a 10 s clip on a desktop. Fallback: real-time MediaRecorder (WebM) when WebCodecs is missing |
-| Download | The validated canonical JSON (diagram + scenario) |
+| Download | The validated canonical JSON (diagram + scenario, and the story and theme when set) |
 | Look (page) | Light and dark page themes (system), responsive down to phone width, keyboard focus styles, labelled controls |
 
 ## Architecture
@@ -25,6 +27,8 @@ source text ─► pipeline.ts (pure; unit tested in Node)
                  ─► validator ─► renderer adapter (groups: "flatten") ─► engine JSON
 player.ts ─► EngineHost (pinned WASM engine) ─► display list ─► painter.ts (canvas)
 export.ts ─► same engine + painter on an OffscreenCanvas ─► WebCodecs ─► webm-muxer / mp4-muxer
+geometry.ts, geometry-fix.ts (pure) ─► quality-ui.ts      renderer-adapter contrast.ts ─┘
+renderer-adapter story.ts (pure) ─► story-ui.ts; overlay.ts paints the story in player.ts and export.ts
 ```
 
 - `painter.ts` is ported from the upstream player (MIT). A browser test proves it is **pixel-identical** to the upstream player: 0 differing bytes over 10 frames.

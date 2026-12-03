@@ -31,7 +31,7 @@ const codes = (r: ReturnType<typeof validateCanonical>): string[] =>
 
 describe("anchor schema (minor 3)", () => {
   it("is the current minor", () => {
-    expect(CANONICAL_SCHEMA_MINOR).toBe(3);
+    expect(CANONICAL_SCHEMA_MINOR).toBe(4);
     expect(ANCHOR_SIDES).toEqual(["top", "right", "bottom", "left"]);
   });
 
@@ -98,7 +98,7 @@ describe("anchor schema (minor 3)", () => {
     });
   });
 
-  it("a minor-2 document migrates to minor 3 and keeps every connector as it was", () => {
+  it("a minor-2 document migrates to the current minor and keeps every connector as it was", () => {
     const raw = JSON.parse(
       readFileSync(
         new URL("../../../fixtures/scenarios/order-flow.canonical.json", import.meta.url),
@@ -109,7 +109,7 @@ describe("anchor schema (minor 3)", () => {
     const v3 = parseCanonical({ ...raw, schemaMinor: 2 });
     expect(v2.ok && v3.ok).toBe(true);
     if (!v2.ok || !v3.ok) return;
-    expect(v3.value.schemaMinor).toBe(3);
+    expect(v3.value.schemaMinor).toBe(4);
     expect(v3.value.diagram.edges).toEqual(v2.value.diagram.edges);
   });
 });

@@ -218,7 +218,7 @@ function ok(r: ImportResult): CanonicalDocument {
 }
 
 describe("importer: anchors on canonical connectors", () => {
-  it("emits minor 3 with fromAnchor/toAnchor", async () => {
+  it("emits the current minor with fromAnchor/toAnchor", async () => {
     const d = ok(
       await importDrawio(
         model(
@@ -226,7 +226,7 @@ describe("importer: anchors on canonical connectors", () => {
         ),
       ),
     );
-    expect(d.schemaMinor).toBe(3);
+    expect(d.schemaMinor).toBe(4);
     expect(d.diagram.edges[0]).toMatchObject({
       fromAnchor: { side: "right", x: 1, y: 0.25 },
       toAnchor: { side: "left", x: 0, y: 0.75 },

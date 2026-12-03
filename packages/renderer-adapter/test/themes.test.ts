@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { PRESENTATION_THEMES } from "@archflow/canonical-model";
 import {
   THEMES,
   THEME_IDS,
@@ -63,6 +64,30 @@ describe("themes", () => {
     doc.diagram.background = "#123456";
     expect(JSON.parse(adapt(doc)).scene).toEqual({ background: "#123456" });
     expect(JSON.parse(adapt(doc, "light")).scene.background).toBe("#f6f8fc");
+  });
+
+  it.each(["midnight", "mono"] as const)(
+    "%s: puts its own design system into the engine document",
+    (id) => {
+      const doc = JSON.parse(adapt(load("order-flow.canonical.json"), id));
+      const t = THEMES[id];
+      expect(doc.designSystem).toBe(`archflow-${id}`);
+      expect(doc.library.designSystems).toEqual([t.library]);
+      expect(doc.library.designSystems[0]).toMatchObject({
+        id: doc.designSystem,
+        ...doc.scene,
+        subtitleColor: t.palette.subtitle,
+        states: t.palette.states,
+        variants: t.palette.variants,
+        edge: { labelColor: t.palette.edgeLabel },
+      });
+    },
+  );
+
+  it("offers exactly the themes a document may ask for", () => {
+    expect(THEME_IDS).toBe(PRESENTATION_THEMES);
+    expect(Object.keys(THEMES).sort()).toEqual([...PRESENTATION_THEMES].sort());
+    expect(isThemeId("midnight") && isThemeId("mono")).toBe(true);
   });
 
   it("recognises theme ids", () => {

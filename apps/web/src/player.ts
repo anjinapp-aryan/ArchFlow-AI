@@ -6,11 +6,12 @@ import {
   REF_PX,
   type EngineFactory,
 } from "@archflow/engine-host";
-import type { CanonicalDocument } from "@archflow/canonical-model";
+import type { CanonicalDocument, Story } from "@archflow/canonical-model";
 import {
   endingSummary,
   labelBoosts,
   planCamera,
+  storyCameraPlan,
   type Bounds,
   type EndingSummary,
   type LabelBoost,
@@ -19,6 +20,7 @@ import {
   type TitleMeasurer,
 } from "@archflow/renderer-adapter";
 import { aspectKey, cameraFrameBounds, heldNotes, labelScaler } from "./framing.ts";
+import { drawOutlines, storyTimeline, type Timeline } from "./overlay.ts";
 
 /**
  * Interactive player: our own clock drives the WASM engine and our painter draws each frame,
@@ -79,10 +81,29 @@ export class Player {
     this.cameraDoc = undefined;
     this.plan = undefined;
     this.highlight = undefined;
+    this.story = undefined;
+    this.timeline = undefined;
     this.resetView();
     this.t = 0;
     this.requestRender();
     return { ok: true };
+  }
+
+  // --- story mode: the clock plays story time, which selects instants of the animation ----------
+  private story: Story | undefined;
+  /** Set while a story is shown (also handed to video export). */
+  timeline: Timeline | undefined;
+
+  /** Play `story` over the loaded animation, or the animation itself again (undefined). */
+  setStory(story: Story | undefined): void {
+    const info = this.engine.loaded;
+    if (!info) return;
+    const told = story?.chapters.length && this.cameraDoc ? story : undefined;
+    this.story = told;
+    this.timeline = told ? storyTimeline(this.cameraDoc!, told, info.durationMs) : undefined;
+    this.durationMs = this.timeline?.durationMs ?? info.durationMs;
+    this.plan = undefined;
+    this.seek(this.t);
   }
 
   get time(): number {
@@ -182,13 +203,15 @@ export class Player {
     if (this.plan?.key !== key)
       this.plan = {
         key,
-        plan: planCamera(
-          this.cameraDoc,
-          info.bounds,
-          width / Math.max(1, height),
-          info.durationMs,
-          this.cameraOptions,
-        ),
+        plan: this.story
+          ? storyCameraPlan(this.cameraDoc, this.story, info.bounds, width / Math.max(1, height))
+          : planCamera(
+              this.cameraDoc,
+              info.bounds,
+              width / Math.max(1, height),
+              info.durationMs,
+              this.cameraOptions,
+            ),
       };
     return this.plan.plan;
   }
@@ -333,66 +356,24 @@ export class Player {
       this.canvas.width = w;
       this.canvas.height = h;
     }
+    const at = this.timeline?.scenarioTime(this.t) ?? this.t;
     paintFrame(
       ctx,
-      this.engine.frame(this.t),
+      this.engine.frame(at),
       {
         width: w,
         height: h,
         bounds: this.currentBounds(info.bounds),
         background: info.background || "#0a111f",
         hiddenMarkers: this.hiddenMarkers,
-        heldNotes: heldNotes(this.summary, this.t),
+        heldNotes: heldNotes(this.summary, at),
         ...(this.labelFn(dpr) ? { labelScale: this.labelFn(dpr)! } : {}),
       },
       this.text,
     );
-    if (this.highlight) this.drawHighlight(ctx, w, h, this.currentBounds(info.bounds), dpr);
-  }
-
-  private drawHighlight(
-    ctx: CanvasRenderingContext2D,
-    w: number,
-    h: number,
-    [bx, by, bw, bh]: Bounds,
-    dpr: number,
-  ): void {
-    // the painter's mapping: world bounds letterboxed into the canvas, centred
-    const k = Math.min(w / bw, h / bh);
-    const ox = (w - bw * k) / 2 - bx * k;
-    const oy = (h - bh * k) / 2 - by * k;
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0); // the painter leaves its world transform set
-    ctx.lineJoin = "round";
-    ctx.lineCap = "round";
-    for (const pass of [
-      { color: "rgba(255, 200, 61, 0.28)", width: 9 * dpr },
-      // dark under-stroke keeps the amber outline visible on light animation themes
-      { color: "rgba(27, 20, 0, 0.9)", width: 5 * dpr },
-      { color: "#ffc83d", width: 2.5 * dpr },
-    ]) {
-      ctx.strokeStyle = pass.color;
-      ctx.lineWidth = pass.width;
-      for (const r of this.highlight!.rects) {
-        const m = 6 * dpr;
-        ctx.beginPath();
-        ctx.roundRect(
-          r.x * k + ox - m,
-          r.y * k + oy - m,
-          r.w * k + 2 * m,
-          r.h * k + 2 * m,
-          10 * dpr,
-        );
-        ctx.stroke();
-      }
-      for (const pts of this.highlight!.paths) {
-        ctx.beginPath();
-        pts.forEach((pt, i) =>
-          i ? ctx.lineTo(pt.x * k + ox, pt.y * k + oy) : ctx.moveTo(pt.x * k + ox, pt.y * k + oy),
-        );
-        ctx.stroke();
-      }
-    }
-    ctx.restore();
+    const surface = { width: w, height: h, bounds: this.currentBounds(info.bounds) };
+    this.timeline?.overlay(ctx, surface, this.t);
+    // diagnostic highlight: playback only, never drawn into exports
+    if (this.highlight) drawOutlines(ctx, surface, this.highlight.rects, this.highlight.paths, dpr);
   }
 }

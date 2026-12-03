@@ -14,7 +14,7 @@ export const CANONICAL_SCHEMA_ID = "archflow/canonical@1" as const;
 /** Major version (breaking changes). Encoded in the `schema` string. */
 export const CANONICAL_SCHEMA_MAJOR = 1;
 /** Minor version (additive, backwards-compatible changes). Encoded in `schemaMinor`. */
-export const CANONICAL_SCHEMA_MINOR = 3;
+export const CANONICAL_SCHEMA_MINOR = 4;
 
 /** Hard limits: protect the engine and the browser from oversized/hostile input. */
 export const LIMITS = {
@@ -26,6 +26,9 @@ export const LIMITS = {
   maxLabelLength: 200,
   maxIdLength: 64,
   maxDurationMs: 600_000,
+  maxChapters: 50,
+  maxChapterItems: 40,
+  maxRefs: 100,
   minNodeSize: 20,
   maxCoordinate: 100_000,
 } as const;
@@ -237,12 +240,99 @@ export const ScenarioSchema = z.strictObject({
   events: z.array(EventSchema).check(z.maxLength(LIMITS.maxEvents)),
 });
 
+/** Animation themes a document may ask for (the renderer-adapter defines how each one looks). */
+export const PRESENTATION_THEMES = [
+  "default",
+  "light",
+  "dark",
+  "blueprint",
+  "high-contrast",
+  "midnight",
+  "mono",
+] as const;
+
+/** How the animation is shown, never what it shows (minor 4). */
+export const PresentationSchema = z.strictObject({
+  theme: z.optional(z.enum(PRESENTATION_THEMES)),
+  dimInactive: z.optional(z.boolean()),
+});
+
+// --- story (minor 4): chapters that explain the animation ---------------------------------------
+
+const refs = z.optional(z.array(IdSchema).check(z.maxLength(LIMITS.maxRefs)));
+const items = <T extends z.core.SomeType>(s: T) =>
+  z.optional(z.array(s).check(z.maxLength(LIMITS.maxChapterItems)));
+const span = finite.check(z.gte(100), z.lte(LIMITS.maxDurationMs));
+const Text500 = z.string().check(z.maxLength(500));
+
+export const CAPTION_POSITIONS = ["bottom", "top"] as const;
+
+/** Text shown during part of a chapter; with `nodeId` it is a callout beside that component. */
+export const CaptionSchema = z.strictObject({
+  id: IdSchema,
+  /** Start and length, relative to the chapter. */
+  atMs: ms,
+  durationMs: span,
+  text: Text500,
+  position: z.optional(z.enum(CAPTION_POSITIONS)),
+  nodeId: z.optional(IdSchema),
+});
+
+/** From `atMs` the camera frames these elements; nothing listed = the whole diagram. */
+export const CameraKeyframeSchema = z.strictObject({
+  atMs: ms,
+  nodes: refs,
+  edges: refs,
+  groupId: z.optional(IdSchema),
+});
+
+export const HighlightSchema = z.strictObject({
+  atMs: ms,
+  durationMs: span,
+  nodes: refs,
+  edges: refs,
+});
+
+export const ChapterSchema = z.strictObject({
+  id: IdSchema,
+  title: Label,
+  description: z.optional(z.string().check(z.maxLength(2000))),
+  /** Scenario time the chapter plays from; past the scenario's end its last instant is held. */
+  fromMs: ms,
+  /** Scenario time the animation is held at for the rest of the chapter. */
+  toMs: z.optional(ms),
+  durationMs: span,
+  /** Components and connectors the chapter is about. */
+  nodes: refs,
+  edges: refs,
+  captions: items(CaptionSchema),
+  /** Absent = the camera frames the chapter's components and connectors. */
+  camera: items(CameraKeyframeSchema),
+  /** Absent = the chapter's components and connectors are outlined for the whole chapter. */
+  highlights: items(HighlightSchema),
+  /** Speaker notes only: never drawn, spoken or fetched. */
+  narration: z.optional(z.string().check(z.maxLength(2000))),
+});
+
+export const StorySchema = z.strictObject({
+  title: z.optional(Label),
+  description: z.optional(z.string().check(z.maxLength(2000))),
+  /** Default true. */
+  showCaptions: z.optional(z.boolean()),
+  /** In playing order. */
+  chapters: z.array(ChapterSchema).check(z.maxLength(LIMITS.maxChapters)),
+});
+
 export const CanonicalDocumentSchema = z.strictObject({
   schema: z.literal(CANONICAL_SCHEMA_ID),
   /** Additive revision within the major version. Absent = 0. */
   schemaMinor: z._default(z.int().check(z.gte(0), z.lte(CANONICAL_SCHEMA_MINOR)), 0),
   diagram: DiagramSchema,
   scenario: z.optional(ScenarioSchema),
+  /** Chosen look (minor 4). */
+  presentation: z.optional(PresentationSchema),
+  /** Chapters that explain the animation (minor 4); the engine never sees it. */
+  story: z.optional(StorySchema),
 });
 
 export type Point = z.infer<typeof PointSchema>;
@@ -270,3 +360,10 @@ export type TimeoutEvent = z.infer<typeof TimeoutEventSchema>;
 export type NoteEvent = z.infer<typeof NoteEventSchema>;
 export type CanonicalScenario = z.infer<typeof ScenarioSchema>;
 export type CanonicalDocument = z.infer<typeof CanonicalDocumentSchema>;
+export type PresentationThemeId = (typeof PRESENTATION_THEMES)[number];
+export type Presentation = z.infer<typeof PresentationSchema>;
+export type Story = z.infer<typeof StorySchema>;
+export type Chapter = z.infer<typeof ChapterSchema>;
+export type Caption = z.infer<typeof CaptionSchema>;
+export type CameraKeyframe = z.infer<typeof CameraKeyframeSchema>;
+export type StoryHighlight = z.infer<typeof HighlightSchema>;

@@ -1681,3 +1681,109 @@ body.presenting:not(.idle) .present-title {
     animation-iteration-count: 1 !important;
   }
 }
+
+/* --- layout and readability, story editor -------------------------------------------------- */
+.quality {
+  border-top: 1px solid var(--surface-3);
+  margin-top: 16px;
+  padding-top: 12px;
+}
+.quality h2 {
+  font-size: 13px;
+  margin: 0 0 4px;
+}
+.quality-group summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 6px 0;
+}
+.quality-group.error summary {
+  color: var(--error);
+}
+.quality-group.warning summary {
+  color: var(--warn);
+}
+.quality-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.quality-group li,
+.story-item {
+  background: var(--surface-2);
+  border: 1px solid var(--surface-3);
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+}
+.quality-group li p {
+  margin: 0;
+}
+.chapters {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.chapters li {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+}
+.chapters .chapter-pick {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chapters .chapter-pick[aria-current="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+#chapter-editor h3 {
+  font-size: 12px;
+  margin: 8px 0 0;
+}
+#chapter-editor textarea {
+  resize: vertical;
+}
+.trio {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.trio input {
+  min-width: 0;
+  width: 100%;
+}
+.checklist {
+  max-height: 180px;
+  overflow: auto;
+}
+.checklist summary {
+  cursor: pointer;
+}
+#pane-story .field textarea {
+  width: 100%;
+}
+.ticks span.chapter {
+  background: var(--accent);
+  width: 2px;
+}
+.chapters li.playing span {
+  color: var(--accent);
+  font-weight: 700;
+}
+/* the chapter heading is drawn where the view chip sits */
+body.telling .view-chip.auto,
+body.telling .view-chip.off {
+  display: none;
+}

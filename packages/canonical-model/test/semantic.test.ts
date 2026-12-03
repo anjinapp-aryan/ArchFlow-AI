@@ -148,8 +148,32 @@ describe("semantic validation: baseline", () => {
   });
 });
 
+const story = (d: Doc, chapter: Rec = {}, extra: Rec[] = []): void =>
+  void Object.assign(d, {
+    story: {
+      chapters: [{ id: "c1", title: "One", fromMs: 0, durationMs: 3000, ...chapter }, ...extra],
+    },
+  });
+const caption = (id: string, atMs: number, x: Rec = {}): Rec => ({
+  id,
+  atMs,
+  durationMs: 1000,
+  text: id,
+  ...x,
+});
+
 /** One mutation per error code. The meta-test below forces coverage of the whole catalog. */
 const NEGATIVE: Record<string, (d: Doc) => void> = {
+  "story.bad_range": (d) => story(d, { fromMs: 2000, toMs: 1000 }),
+  "story.captions_overlap": (d) => story(d, { captions: [caption("k1", 0), caption("k2", 500)] }),
+  "story.duplicate_id": (d) =>
+    story(d, {}, [{ id: "c1", title: "Two", fromMs: 0, durationMs: 1000 }]),
+  "story.outside_chapter": (d) => story(d, { captions: [caption("k1", 2500)] }),
+  "story.too_long": (d) =>
+    story(d, { durationMs: 400_000 }, [{ id: "c2", title: "Two", fromMs: 0, durationMs: 400_000 }]),
+  "story.unknown_edge": (d) => story(d, { edges: ["zz"] }),
+  "story.unknown_group": (d) => story(d, { camera: [{ atMs: 0, groupId: "zz" }] }),
+  "story.unknown_node": (d) => story(d, { nodes: ["zz"] }),
   "edge.anchor_off_side": (d) =>
     void (d.diagram.edges[0]!["fromAnchor"] = { side: "right", x: 0.5, y: 0.5 }),
   "edge.self_loop": (d) => void d.diagram.edges.push({ id: "x", from: "a", to: "a" }),
@@ -314,6 +338,7 @@ describe("connector semantics (minor 2)", () => {
 describe("semantic validation: warnings never block", () => {
   const warns: Record<string, (d: Doc) => void> = {
     "event.unsorted": (d) => void d.scenario.events.reverse(),
+    "story.beyond_scenario": (d) => story(d, { fromMs: 20_000 }),
     "flow.empty": (d) => void d.scenario.flows.push({ id: "empty" }),
     "geometry.node_outside_group": (d) => {
       d.diagram.groups = [{ id: "g", label: "G", frame: { x: 0, y: 0, w: 50, h: 50 } }];

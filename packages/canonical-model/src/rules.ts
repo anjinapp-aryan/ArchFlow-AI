@@ -6,7 +6,7 @@ import type {
   PacketEvent,
   TimeoutEvent,
 } from "./schema.ts";
-import { edgeInteraction } from "./schema.ts";
+import { edgeInteraction, LIMITS } from "./schema.ts";
 import { anchorOnSide } from "./connector-geometry.ts";
 
 export interface Issue {
@@ -60,6 +60,86 @@ function cyclic(parent: Map<string, string>): Set<string> {
     }
   }
   return bad;
+}
+
+/** Story (minor 4): unique ids, real references, everything inside its chapter. */
+function storyRules(ctx: Ctx): void {
+  const { story, diagram, scenario } = ctx.doc;
+  if (!story) return;
+  const known = {
+    node: new Set(diagram.nodes.map((n) => n.id)),
+    edge: new Set(diagram.edges.map((e) => e.id)),
+    group: new Set(diagram.groups.map((g) => g.id)),
+  };
+  const code = {
+    node: "story.unknown_node",
+    edge: "story.unknown_edge",
+    group: "story.unknown_group",
+  } as const;
+  const ref = (
+    kind: keyof typeof known,
+    ids: readonly string[] | undefined,
+    path: string,
+  ): void => {
+    for (const id of ids ?? [])
+      if (!known[kind].has(id)) ctx.error(code[kind], path, `unknown ${kind} "${id}"`);
+  };
+  const ids = new Set<string>();
+  const unique = (id: string, path: string): void => {
+    if (ids.has(id)) ctx.error("story.duplicate_id", path, `duplicate story id "${id}"`);
+    ids.add(id);
+  };
+  let total = 0;
+  story.chapters.forEach((c, i) => {
+    const base = `/story/chapters/${i}`;
+    total += c.durationMs;
+    unique(c.id, `${base}/id`);
+    if (c.toMs !== undefined && c.toMs < c.fromMs)
+      ctx.error("story.bad_range", `${base}/toMs`, `ends at ${c.toMs} ms, before it starts`);
+    ref("node", c.nodes, `${base}/nodes`);
+    ref("edge", c.edges, `${base}/edges`);
+    const inside = (end: number, path: string): void => {
+      if (end > c.durationMs)
+        ctx.error(
+          "story.outside_chapter",
+          path,
+          `ends at ${end} ms, after the chapter ends at ${c.durationMs} ms`,
+        );
+    };
+    const busy = new Map<string, [number, number][]>();
+    c.captions?.forEach((t, j) => {
+      const path = `${base}/captions/${j}`;
+      unique(t.id, `${path}/id`);
+      inside(t.atMs + t.durationMs, path);
+      ref("node", t.nodeId === undefined ? [] : [t.nodeId], `${path}/nodeId`);
+      const slot = t.nodeId ?? ` ${t.position ?? "bottom"}`;
+      const taken = busy.get(slot) ?? [];
+      if (taken.some(([a, b]) => t.atMs < b && a < t.atMs + t.durationMs))
+        ctx.error("story.captions_overlap", path, `caption "${t.id}" overlaps another one`);
+      busy.set(slot, [...taken, [t.atMs, t.atMs + t.durationMs]]);
+    });
+    c.camera?.forEach((k, j) => {
+      const path = `${base}/camera/${j}`;
+      inside(k.atMs, path);
+      ref("node", k.nodes, `${path}/nodes`);
+      ref("edge", k.edges, `${path}/edges`);
+      ref("group", k.groupId === undefined ? [] : [k.groupId], `${path}/groupId`);
+    });
+    c.highlights?.forEach((h, j) => {
+      const path = `${base}/highlights/${j}`;
+      inside(h.atMs + h.durationMs, path);
+      ref("node", h.nodes, `${path}/nodes`);
+      ref("edge", h.edges, `${path}/edges`);
+    });
+    if (scenario && c.fromMs >= scenario.durationMs)
+      ctx.warn(
+        "story.beyond_scenario",
+        `${base}/fromMs`,
+        `chapter "${c.id}" starts after the animation ends (${scenario.durationMs} ms)`,
+      );
+  });
+  if (total > LIMITS.maxDurationMs)
+    ctx.error("story.too_long", "/story/chapters", `the chapters last ${total} ms in total`);
 }
 
 /** Run every semantic rule. Order of issues is deterministic (document order per rule). */
@@ -161,6 +241,8 @@ export function runRules(ctx: Ctx): void {
         );
     }
   }
+
+  storyRules(ctx);
 
   const sc = doc.scenario;
   if (!sc) return;

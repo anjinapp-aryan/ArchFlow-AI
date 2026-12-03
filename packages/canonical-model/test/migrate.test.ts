@@ -23,7 +23,7 @@ const fixture = (): Record<string, unknown> =>
 describe("schema versioning", () => {
   it("constants agree with the schema id", () => {
     expect(CANONICAL_SCHEMA_ID).toBe(`archflow/canonical@${CANONICAL_SCHEMA_MAJOR}`);
-    expect(CANONICAL_SCHEMA_MINOR).toBe(3);
+    expect(CANONICAL_SCHEMA_MINOR).toBe(4);
   });
 
   it.each([
@@ -49,7 +49,7 @@ describe("schema versioning", () => {
     expect(parseCanonical(d).ok).toBe(true);
   });
 
-  it.each([[undefined], [0], [1], [2]])(
+  it.each([[undefined], [0], [1], [2], [3]])(
     "older minors (%j) migrate to the current minor without changing content",
     (minor) => {
       const d = fixture();
