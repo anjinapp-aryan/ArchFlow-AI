@@ -160,3 +160,15 @@ Suggested follow-up, only if approved: findings 2, 3 and 4 are small and local. 
 - 1,310 = 1,306 + the 4 tests of section 13.
 - Changed by this audit, not committed: this report, `breaker-lifecycle.test.ts` (new), `qa-bugs.test.ts`, `PHASE3_SIMULATION_DOMAIN_MODEL.md`. No application code changed. No commit, push or deploy.
 - Remaining limitations: section 9, plus the open findings in section 14.
+
+## 16. Fixes for findings 2, 3 and 4
+
+Approved by the owner after the audit. Findings 1 and 5 remain open. This section supersedes the "none is fixed" statement in section 14 and the "no application code changed" statement in section 15.
+
+- **Finding 2, replica retries.** A write to a replica inside an `unavailable` failure with no duration (probability 1) is no longer retried; it stays pending, so lag is still visible. Outages that end behave as before. A long outage with a duration is still retried every 200 ms.
+- **Finding 3, restore validation.** `restore()` now also checks, against a freshly reset run, the per-component, queue, cache and replica records, the metrics and scheduler fields, and the essential fields of works, calls and breakers. It is not a full schema: a wrong value deeper inside a record is still accepted.
+- **Finding 4, limit wording.** `limitReached` keeps its values. Its documentation now says that in-flight shedding does not end the run, and the web application reports "Some requests were shed" for it in place of "Stopped early". No `sim.limit` event was added; each shed request already emits `request.shed`.
+
+Tests: new `packages/simulation/test/audit-fixes.test.ts`, 12 tests. `npm run ci` exit 0: test files 83 passed, 1 skipped (84); tests 1,322 passed, 1 skipped (1,323); licence check passes with 5 exceptions. `build`, `web:build` and `worker:build` exit 0.
+
+Changed, not committed: `kernel.ts`, `simulate-model.ts`, `simulate-ui.ts`, `audit-fixes.test.ts` and this report. No commit, push or deploy.

@@ -99,6 +99,14 @@ export async function runSimulation(
   return { ok: true, result: toResult(sim) };
 }
 
+/** What to tell the user about a limit the run hit. */
+export function limitNote(limit: string | undefined): string {
+  if (!limit) return "";
+  if (limit === "sim.limit_in_flight")
+    return "Some requests were shed: too many calls were in flight.";
+  return `Stopped early: ${limit}.`;
+}
+
 /** What the run has recorded so far. */
 export function toResult(sim: Simulation): RunResult {
   return {

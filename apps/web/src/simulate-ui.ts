@@ -30,6 +30,7 @@ import {
   FAILURE_LABELS,
   headline,
   inspect,
+  limitNote,
   runSimulation,
   TRAFFIC_PRESETS,
   withPreset,
@@ -869,7 +870,7 @@ export class SimulateUi {
     const notes = [
       `Showing ${view.shownRequests.length} of ${view.totalRequests} requests; metrics cover all of them.`,
       `Playback is ${view.timeScale.toFixed(1)}x slower than simulated time.`,
-      run.limit ? `Stopped early: ${run.limit}.` : "",
+      limitNote(run.limit),
       run.historyTruncated ? "The event history is truncated." : "",
     ];
     this.status(notes.filter(Boolean).join(" "));

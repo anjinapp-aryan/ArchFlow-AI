@@ -96,6 +96,34 @@ function completeRun(run: unknown): run is RunState {
   );
 }
 
+const kind = (v: unknown): string => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
+
+/** `value` has every field of `template`, of the same kind. One level deep. */
+function shaped(value: unknown, template: object): boolean {
+  if (kind(value) !== "object") return false;
+  return Object.entries(template).every(
+    ([k, t]) => t === null || kind(own(value as Record<string, unknown>, k)) === kind(t),
+  );
+}
+
+/** The parts of a restored run that the kernel reads without checking, against a fresh run. */
+function matchesFresh(run: RunState, fresh: RunState): boolean {
+  const perId = ["components", "queues", "caches", "replicas"] as const;
+  const records = <T>(map: Record<string, T>, template: object): boolean =>
+    Object.values(map).every((v) => shaped(v, template));
+  return (
+    perId.every((part) =>
+      Object.entries(fresh[part]).every(([id, t]) => shaped(own<unknown>(run[part], id), t)),
+    ) &&
+    shaped(run.metrics, fresh.metrics) &&
+    shaped(run.scheduler, fresh.scheduler) &&
+    kind(run.rng) === kind(fresh.rng) &&
+    records(run.works, { comp: "", source: {}, steps: [], path: [] }) &&
+    records(run.calls, { link: "", from: "", to: "", path: [] }) &&
+    records(run.breakers, { phase: "", window: [] })
+  );
+}
+
 type EventFields = Omit<SimEvent, "id" | "seq" | "t" | "type">;
 
 /** Role defaults for a component's own work, ms (services use the configured default). */
@@ -278,7 +306,10 @@ export class Simulation {
   get processed(): number {
     return this.s.processed;
   }
-  /** Why the run stopped early, if it did. */
+  /**
+   * The limit the run hit, if any. `sim.limit_events` ends the run early;
+   * `sim.limit_in_flight` means requests were shed while the run carried on.
+   */
   get limitReached(): string | undefined {
     return this.s.limit;
   }
@@ -1689,9 +1720,18 @@ export class Simulation {
     }
   }
 
+  /** An outage without a duration refuses every call until the run ends. */
+  private downForGood(comp: string): boolean {
+    return this.runtime(comp).failures.some((a) => {
+      const f = this.failureById.get(a.id)!;
+      return f.type === "unavailable" && f.durationMs === undefined && (f.probability ?? 1) >= 1;
+    });
+  }
+
   private replicaApply(task: Extract<Task, { kind: "replica_apply" }>): void {
     if (this.effects(task.replica).refuse >= 1) {
-      this.after(REPLICA_RETRY_MS, task);
+      // after an outage with no end the write stays pending; retrying it could never succeed
+      if (!this.downForGood(task.replica)) this.after(REPLICA_RETRY_MS, task);
       return;
     }
     const replica = this.s.replicas[task.replica]!;
@@ -1887,6 +1927,12 @@ export class Simulation {
     const run = data.run;
     if (!completeRun(run) || !STATUSES.includes(data.status as string))
       return bad("incomplete snapshot");
+    const held = { s: this.s, state: this.state };
+    this.reset();
+    const fresh = JSON.parse(JSON.stringify(this.s)) as RunState;
+    this.s = held.s;
+    this.state = held.state;
+    if (!matchesFresh(run, fresh)) return bad("incomplete snapshot");
     this.s = run;
     this.state = data.status as SimStatus;
     return { ok: true };
