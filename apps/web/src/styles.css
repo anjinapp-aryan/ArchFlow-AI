@@ -1838,6 +1838,17 @@ body.telling .view-chip.off {
   font-weight: 600;
   color: var(--ink-2);
 }
+/* six columns on a phone: long names and headings wrap instead of widening the pane, whatever
+   the width of the system font */
+.sim-compare th,
+.sim-compare td {
+  overflow-wrap: anywhere;
+}
+.sim-compare button {
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+}
 .sim-list {
   margin: 0;
   padding-left: 18px;
