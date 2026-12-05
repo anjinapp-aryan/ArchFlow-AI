@@ -170,7 +170,13 @@ describe("live simulation", () => {
     expect(await clockSeconds(page)).toBeGreaterThan(early);
     expect(early).toBeGreaterThan(0);
     expect(early).toBeLessThan(5);
-    expect(await canvas(page)).not.toBe(frame);
+    // a steady simulation can draw the same picture again, so one later sample proves nothing:
+    // wait for any frame that differs
+    await page.waitForFunction(
+      (before) => document.querySelector<HTMLCanvasElement>("#canvas")!.toDataURL() !== before,
+      { timeout: 5_000, polling: 30 },
+      frame,
+    );
     await page.screenshot({ path: resolve(out, "live-running.png") });
 
     await click(page, "#sim-pause");
