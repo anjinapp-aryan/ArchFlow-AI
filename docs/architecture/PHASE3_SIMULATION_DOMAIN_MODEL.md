@@ -29,4 +29,4 @@ One flat record: `id`, `seq`, `t`, `type`, and the fields relevant to the type (
 
 ## Snapshots
 
-`snapshot()` serialises the whole run state (`RunState`) as JSON with a version and a fingerprint of the configuration and topology. `restore()` refuses a snapshot from another configuration (`sim.snapshot_invalid`). Snapshots are an engine API; the UI does not load snapshot files.
+`snapshot()` serialises the whole run state (`RunState`) as JSON with a version and a fingerprint of the configuration and topology. `restore()` refuses a snapshot from another configuration or another snapshot version, and an incomplete one (`sim.snapshot_invalid`, the message says which); the current run is left unchanged. The version is 2. Version 1 existed only in uncommitted development builds and is not migrated. Snapshots are an engine API; the UI does not load snapshot files.

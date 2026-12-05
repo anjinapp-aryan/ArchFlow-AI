@@ -1,10 +1,10 @@
 # Phase 3.1 — final report
 
-Date: 2026-12-05. Branch `main`, HEAD `869a3aa`. Nothing was committed, pushed or deployed.
+Date: 2026-12-05. Updated the same day by the final acceptance audit (sections 12 to 15). The implementation was written on top of `869a3aa`; it has since been committed as `08a752a`, and local `main` matches `origin/main`. Whether it has been deployed was not checked.
 
-## 1. Verdict: PHASE 3.1 — COMPLETE, with the limitations in section 9
+## 1. Verdict: PHASE 3.1 — ACCEPTED, with open defects (section 14) and the limitations in section 9
 
-Every workstream is implemented and exercised by tests that run the real behaviour. `npm run ci` exits 0 on the final tree. The limitations are design choices or coverage boundaries; read section 9 before approving.
+Every workstream is implemented and exercised by tests that run the real behaviour. `npm run ci` exits 0. The independent review found no high-severity defect. It did find defects in the engine that are not fixed, because the audit did not authorise application code changes.
 
 ## 2. Workstreams
 
@@ -25,9 +25,9 @@ Details: `PHASE3_1_IMPLEMENTATION_BASELINE.md`, `docs/architecture/PHASE3_1_*.md
 
 - **Lead:** investigation, shared contracts (`events.ts`, `model.ts`, `state.ts`, `kernel.ts`, `explain.ts`), web application, browser tests, documents.
 - **Metrics agent:** the new figures in `metrics.ts` and 12 tests in `metrics-phase31.test.ts`.
-- **QA agent:** wrote `qa-phase31.test.ts` (600 seeded random runs checked for leaked work, 80 runs checked for equality across batching and snapshot restore). It stopped when the session ended and **delivered no written findings**. The lead ran its tests (they pass). The leak check ignores half-open circuit breakers; the lead checked that separately and found 789 breakers half-open at the end of runs and none holding an unresolved trial. That one-off check is not part of the suite.
+- **QA agent:** wrote `qa-phase31.test.ts` (600 seeded random runs checked for leaked work, 80 runs checked for equality across batching and snapshot restore). It stopped when the session ended and **delivered no written findings**. The lead ran its tests (they pass). The leak check ignores half-open circuit breakers; the lead checked that separately and found 789 breakers half-open at the end of runs and none holding an unresolved trial. That one-off check was not part of the suite; section 13 replaces it with tests.
 
-The investigation agents proposed in the brief were not started; the lead did that work to save tokens. There was therefore no completed independent review.
+The investigation agents proposed in the brief were not started; the lead did that work to save tokens. There was therefore no completed independent review at that time; see section 14 for the one done during the acceptance audit.
 
 ## 4. Test results
 
@@ -35,7 +35,7 @@ Final `npm run ci` (typecheck, ESLint, Prettier, all tests, licence check): exit
 
 - Test files: 81 passed, 1 skipped (82).
 - Tests: 1,306 passed, 1 skipped (1,307). Phase 3 baseline: 1,243 passed, 1 skipped.
-- New tests: 64 (`advanced` 23, `metrics-phase31` 12, `qa-phase31` 2, `simulate-live` 11, `simulate-live.browser` 15).
+- New tests in the implementation: 63 (`advanced` 23, `metrics-phase31` 12, `qa-phase31` 2, `simulate-live` 11, `simulate-live.browser` 15).
 - `npm run build`, `npm run web:build`, `npm run worker:build`: exit 0.
 - `git status fixtures/golden`: empty.
 
@@ -73,7 +73,7 @@ No new dependency and no new licence exception. The licence check scans 287 pack
 
 - The former Run button is now "Run instantly"; Start runs live.
 - Reset returns to the initial state instead of rewinding the recorded playback.
-- The simulation snapshot version is 2; snapshots from version 1 are not restored.
+- The simulation snapshot version is 2; snapshots from version 1 are refused (section 12).
 
 ## 9. Remaining limitations
 
@@ -110,6 +110,53 @@ Modified:
 - `apps/web/test/simulate.browser.test.ts`
 - `docs/guides/PHASE3_SIMULATION_USER_GUIDE.md`, `docs/architecture/WEB_APP.md`
 
-## 11. Git status and boundaries
+## 11. Git status and boundaries (at the time of implementation)
 
 Branch `main` at `869a3aa`; all Phase 2 follow-up, Phase 3 and Phase 3.1 work remains in the working tree. No commit, push or deploy. No worktree, no destructive Git command, no production, Cloudflare or secret change, no paid API call.
+
+## 12. Acceptance audit: test counts and snapshot compatibility
+
+**Counts.** The report said 64 new tests. The correct number is 63: `advanced` 23, `metrics-phase31` 12, `qa-phase31` 2, `simulate-live` 11, `simulate-live.browser` 15. Vitest reports those per-file counts, and 1,306 − 1,243 = 63.
+
+**Snapshot version 1: intentionally unsupported, no migration.**
+
+- Version 1 never appeared in a commit: `SNAPSHOT_VERSION` first appears in `08a752a`, already as 2.
+- The web application does not call `snapshot()` or `restore()` and stores no snapshots, so no user can hold one.
+- A migration would have to reconstruct the version 1 shape without committed code to define or test it. It is not recommended.
+- Refusal is explicit: `restore()` returns `sim.snapshot_invalid` with "unknown snapshot version" and leaves the current run unchanged. A new test pins this, and `PHASE3_SIMULATION_DOMAIN_MODEL.md` now states it.
+
+**A test weakened by the version change, now repaired.** `qa-bugs.test.ts` "restore rejects an incomplete run state" still sent version 1, so since the version change it passed without reaching the completeness check. It now sends version 2 and asserts the message "incomplete snapshot".
+
+## 13. Acceptance audit: circuit breaker regression tests
+
+New file `packages/simulation/test/breaker-lifecycle.test.ts`, 4 tests on the real kernel:
+
+- 600 seeded runs end with no request, call, work, scheduled event, bulkhead slot or busy component left, and no half-open breaker with a started but unresolved trial. The test requires more than 20 breakers to end half open, so the check cannot pass vacuously.
+- Reset clears breakers, bulkheads and calls, and three repeated runs give a final snapshot equal to the first (10 seeds that end half open).
+- Reset while a trial is pending returns the initial snapshot.
+- A version 1 snapshot is refused (section 12).
+
+These runs do not include the permanent saturation case of finding 1 below, in which a trial does stay unresolved.
+
+## 14. Independent architecture review
+
+One read-only agent (`cavecrew-reviewer`) reviewed the committed code and wrote probe scripts outside the repository. The lead re-ran its probes: findings 1 to 4 reproduce. Finding 5 comes from reading only. None is fixed.
+
+| # | Severity | Finding | Evidence |
+| --- | --- | --- | --- |
+| 1 | Medium | A half-open trial queued at a callee with zero capacity (`saturation`, intensity 0) with no timeout never completes. The breaker stays half open and refuses every later call for as long as the callee stays saturated. | Probe: 149 calls short-circuited after 5 s in a 20 s run. When the saturation ends, the breaker closes. `kernel.ts` near line 895, `resilience.ts` `breakerAdmit` |
+| 2 | Medium | A replica that is permanently unavailable retries every pending write every 200 ms and never drains. | Probe: 10,781 events healthy, 189,285 with the replica down. At higher rates this could reach the processed-event limit; that was not probed. `kernel.ts` `replicaApply` |
+| 3 | Low | `restore()` checks only the top level of the run state. A snapshot with `components: {}` is accepted and the next `step()` throws `TypeError`. Only tests call `restore()`. | Probe. `kernel.ts` `completeRun` |
+| 4 | Low | Shedding at `maxInFlight` sets `limitReached`, documented as why the run stopped early, although the run continues to its end. No `sim.limit` event is emitted. | Probe: `finished`, 3,000 ms, `sim.limit_in_flight`, 128 requests shed. `kernel.ts` `startRequest` |
+| 5 | Low | With a consumer that refuses only some deliveries, a message may be refunded repeatedly and not reach the dead-letter queue promptly. | Reading only, not probed |
+
+No defect was found in the live execution loop, event scheduling and determinism, pause, resume, stop and cancel, parallel fan-out and join, or the three timeouts.
+
+Suggested follow-up, only if approved: findings 2, 3 and 4 are small and local. Finding 1 needs a decision first: whether a trial with no timeout should be allowed to block the breaker, as an untimed call would in a real system.
+
+## 15. Final acceptance
+
+- `npm run ci` exit 0: test files 82 passed, 1 skipped (83); tests 1,310 passed, 1 skipped (1,311); licence check 287 packages, 5 exceptions.
+- 1,310 = 1,306 + the 4 tests of section 13.
+- Changed by this audit, not committed: this report, `breaker-lifecycle.test.ts` (new), `qa-bugs.test.ts`, `PHASE3_SIMULATION_DOMAIN_MODEL.md`. No application code changed. No commit, push or deploy.
+- Remaining limitations: section 9, plus the open findings in section 14.

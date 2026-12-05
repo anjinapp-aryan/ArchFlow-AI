@@ -143,12 +143,13 @@ describe("fixed bugs", () => {
     const sim = create("User -> API");
     const r = sim.restore(
       JSON.stringify({
-        version: 1,
+        version: 2,
         fingerprint: sim.fingerprint,
         status: "running",
         run: { now: 0, history: [], scheduler: {} },
       }),
     );
-    expect(r.ok).toBe(false);
+    // the message matters: a wrong version would also give ok: false
+    expect(r).toMatchObject({ ok: false, errors: [{ message: "incomplete snapshot" }] });
   });
 });
