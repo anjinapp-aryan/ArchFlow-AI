@@ -60,6 +60,7 @@ export.ts ─► same engine + painter on OffscreenCanvas ─► WebCodecs ─�
 - **engine-host**: typed wrapper around the WASM build of upstream AnimatedDiagrams; deterministic text metrics (`measure.ts`); `painter.ts` is ported from the upstream player and is tested pixel-identical to it.
 - **engine/**: `upstream.lock.json` is the single source of truth for the pinned upstream revision and toolchain; `expected-hashes.json` records artifact hashes. Do not modify the upstream clone; any needed patch goes in as a patch file applied to the pinned revision.
 - **scenario-synthesizer**: diagram → animation scenario (health/routing, failures, retries) and text description → diagram. See `SYNTHESIZER.md`.
+- **simulation**: deterministic discrete-event simulation (traffic, failures, retries, circuit breakers, queues, cache, replicas), metrics, scenario library and the adapter that turns a recorded run into a canonical animation. No DOM, wall clock or `Math.random`. See `PHASE3_SIMULATION_ARCHITECTURE.md`.
 - **llm-instructions**: server-only "Convert to Instructions". Versioned prompt library (`prompts/`: core rules, keyword-selected domain guidance, golden examples, `versions/prompt-manifest.json`), Zod-validated reply schema `archflow.instructions/2`, provider failover, and the evaluation cases (`evaluation/cases`, scored by `test/evaluate.ts`). See `docs/architecture/PROMPTS.md`.
 - **qa**: golden-frame infrastructure driven by headless Chrome (puppeteer-core).
 - **importer-eval**: importer fidelity corpus, scorer, comparison against native oracle and CogniFlow.

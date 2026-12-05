@@ -20,6 +20,7 @@ import {
 import { applyGeometryFix } from "./geometry-fix.ts";
 import { qualityFindings, renderQuality, type Finding } from "./quality-ui.ts";
 import { StoryEditor } from "./story-ui.ts";
+import { SimulateUi, type SimulateHost } from "./simulate-ui.ts";
 import {
   chapterStart,
   drawnPath,
@@ -213,7 +214,7 @@ function setKind(k: SourceKind): void {
   ui.hint.textContent = HINTS[k];
 }
 
-const SIDE_TABS = ["diagram", "scenario", "story", "diagnostics"] as const;
+const SIDE_TABS = ["diagram", "scenario", "story", "simulate", "diagnostics"] as const;
 type SideTab = (typeof SIDE_TABS)[number];
 function selectSideTab(name: SideTab, focus = false): void {
   for (const t of SIDE_TABS) {
@@ -483,6 +484,7 @@ async function run(options: UserScenarioOptions | undefined, keepControls: boole
     setStale(false);
     clearFocus(false);
     current = r;
+    edited = undefined;
     times = eventTimes(r.document);
     ui.placeholder.hidden = true;
     fillScenarioControls(r, keepControls ? options : (options ?? undefined));
@@ -492,6 +494,7 @@ async function run(options: UserScenarioOptions | undefined, keepControls: boole
     showDocument(r);
     updateExportInfo();
     refreshQuality(fixed.message);
+    simulate?.diagramChanged();
     player.loop = ui.loop.checked;
     player.speed = Number(ui.speed.value);
     // with "reduce motion" the animation waits for the play button instead of starting itself
@@ -662,7 +665,89 @@ function reload(next: Prepared): boolean {
   return true;
 }
 
+// --- simulation -----------------------------------------------------------------------------
+
+/** The edited animation, kept while the player shows a simulation of it. */
+let edited: Prepared | undefined;
+let simulate: SimulateUi | undefined;
+
+const simulateHost: SimulateHost = {
+  diagram: () => (edited ?? current)?.document,
+  async loadArchitecture(text) {
+    if (exportBlocks()) return false;
+    const before = current;
+    ui.source.value = text;
+    ui.examples.value = "";
+    setKind("text");
+    hideWelcome();
+    await run(undefined, false);
+    player?.pause();
+    player?.seek(0);
+    return current !== before;
+  },
+  show(document, told) {
+    const base = edited ?? current;
+    if (!player || !base || exportBlocks()) return false;
+    const r = restyled(document, style(), player.measureTitle);
+    if (!r.ok) return false;
+    clearFocus(false);
+    if (!player.load(r.engineJson).ok) return false;
+    edited = base;
+    current = { ...base, document, engineJson: r.engineJson };
+    player.setCameraDocument(document);
+    story!.setDocument(document, told);
+    player.setStory(story!.shown);
+    setAutoCamera(true);
+    refreshTimeline();
+    showDocument(current);
+    updateZoom();
+    updateExportInfo();
+    player.loop = ui.loop.checked;
+    player.speed = Number(ui.speed.value);
+    return true;
+  },
+  restore() {
+    if (!player || !edited || exportBlocks()) return;
+    const back = edited;
+    edited = undefined;
+    story!.setDocument(back.document, undefined);
+    reload(back);
+    showDocument(back);
+    player.pause();
+    player.seek(0);
+    refreshQuality();
+  },
+  time: () => player?.time ?? 0,
+  seek: (ms) => player?.seek(ms),
+  pause: () => player?.pause(),
+  isPlaying: () => player?.isPlaying ?? false,
+  openStory: () => selectSideTab("story"),
+  play: () => player?.play(),
+  layer(paint) {
+    if (!player) return;
+    player.layer = paint;
+    player.redraw();
+  },
+  redraw: () => player?.redraw(),
+  setLive(on) {
+    if (on) player?.pause();
+    const bar = $("transport");
+    bar.inert = on;
+    bar.classList.toggle("sim-live", on);
+  },
+  world: (x, y) => player?.toWorld(x, y),
+  openSimulate() {
+    setSidebar(true);
+    selectSideTab("simulate");
+  },
+  download(name, text) {
+    const url = download(new Blob([text], { type: "application/json" }), name);
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  },
+};
+
 function fixLayout(f: Finding): void {
+  if (edited) return;
   if (!current || !f.fix || exportBlocks()) return;
   const r = applyGeometryFix(current.document, f as Parameters<typeof applyGeometryFix>[1], {
     measureTitle: player!.measureTitle,
@@ -678,6 +763,7 @@ function fixLayout(f: Finding): void {
 }
 
 function undoFix(): void {
+  if (edited) return;
   if (exportBlocks()) return;
   const last = beforeFix[beforeFix.length - 1];
   // restyle: the theme may have changed since that version was kept
@@ -1477,11 +1563,12 @@ function wire(): void {
     if (!ui.viewPop.hidden && to && !ui.viewMenu.closest(".menu-wrap")!.contains(to))
       closeViewMenu();
   });
-  ui.canvas.addEventListener("click", () => {
+  ui.canvas.addEventListener("click", (e) => {
     if (suppressClick) {
       suppressClick = false;
       return;
     }
+    if (simulate?.canvasClick(e.offsetX, e.offsetY)) return;
     player?.toggle();
   });
   ui.fullscreen.addEventListener("click", toggleFullscreen);
@@ -1693,9 +1780,13 @@ async function main(): Promise<void> {
   setKind("text");
   wire();
   story = new StoryEditor({ show: showStory });
+  simulate = new SimulateUi(simulateHost);
   try {
     player = await Player.create(ui.canvas);
-    player.onChange = updateTransport;
+    player.onChange = () => {
+      updateTransport();
+      simulate?.tick();
+    };
     new ResizeObserver(([e]) => {
       if (!e) return;
       canvasSize.w = e.contentRect.width || 16;

@@ -228,6 +228,15 @@
           </button>
           <button
             role="tab"
+            id="side-tab-simulate"
+            aria-controls="pane-simulate"
+            aria-selected="false"
+            tabindex="-1"
+          >
+            Simulate
+          </button>
+          <button
+            role="tab"
             id="side-tab-diagnostics"
             aria-controls="pane-diagnostics"
             aria-selected="false"
@@ -412,6 +421,278 @@
           </div>
         </section>
 
+        <section
+          id="pane-simulate"
+          class="pane"
+          role="tabpanel"
+          aria-labelledby="side-tab-simulate"
+          hidden
+        >
+          <p class="muted small">
+            Runs your diagram as a deterministic simulation: the same configuration and seed always
+            give the same result. It is an educational model, not a performance prediction.
+          </p>
+          <label class="sim-field"
+            >Scenario
+            <select id="sim-scenario"></select
+          ></label>
+          <p class="small">State: <strong id="sim-state">Ready</strong></p>
+          <div class="pane-actions" role="group" aria-label="Live simulation">
+            <button type="button" id="sim-start" class="primary" disabled>Start</button>
+            <button type="button" id="sim-pause" class="primary" hidden>Pause</button>
+            <button type="button" id="sim-resume" class="primary" hidden>Resume</button>
+            <button type="button" id="sim-replay" class="primary" hidden>Replay</button>
+            <button type="button" id="sim-step">Step</button>
+            <button type="button" id="sim-step-many">Step 10</button>
+            <button type="button" id="sim-stop" hidden>Stop</button>
+            <button type="button" id="sim-reset" hidden>Reset</button>
+          </div>
+          <label class="sim-field"
+            >Live speed
+            <select id="sim-speed">
+              <option value="0.1">0.1× real time</option>
+              <option value="0.25">0.25× real time</option>
+              <option value="1" selected>real time</option>
+              <option value="5">5× real time</option>
+              <option value="20">20× real time</option>
+              <option value="600">as fast as possible</option>
+            </select></label
+          >
+          <div class="pane-actions">
+            <button type="button" id="sim-run" disabled>Run instantly</button>
+            <button type="button" id="sim-cancel" disabled hidden>Cancel</button>
+            <button type="button" id="sim-exit" hidden>Back to editing</button>
+          </div>
+          <p class="small" id="sim-status" role="status" aria-live="polite"></p>
+          <div id="sim-lesson" class="sim-lesson" hidden></div>
+
+          <details>
+            <summary>Traffic</summary>
+            <label class="sim-field"
+              >Preset
+              <select id="sim-preset"></select
+            ></label>
+            <label class="sim-field"
+              >Entry components (none chosen: the first client)
+              <select id="sim-entries" multiple size="3"></select
+            ></label>
+            <label class="sim-field"
+              >Requests per second <input type="number" id="sim-rate" min="0.1" max="200" step="1"
+            /></label>
+            <label class="sim-field"
+              >Duration (s) <input type="number" id="sim-duration" min="1" max="600"
+            /></label>
+            <label class="sim-field"
+              >Seed <input type="number" id="sim-seed" min="0" step="1"
+            /></label>
+            <label class="sim-field"
+              >Writes (%) <input type="number" id="sim-writes" min="0" max="100"
+            /></label>
+            <label class="sim-field"
+              >Requests for one hot key (%) <input type="number" id="sim-hot" min="0" max="100"
+            /></label>
+          </details>
+
+          <details>
+            <summary>Failures</summary>
+            <ul id="sim-failures" class="sim-list small"></ul>
+            <label class="sim-field"
+              >Component
+              <select id="sim-failure-target"></select
+            ></label>
+            <label class="sim-field"
+              >Failure
+              <select id="sim-failure-type"></select
+            ></label>
+            <label class="sim-field"
+              >Starts at (s) <input type="number" id="sim-failure-start" min="0" value="5"
+            /></label>
+            <label class="sim-field"
+              >Lasts (s, empty: to the end)
+              <input type="number" id="sim-failure-duration" min="0.1" value="5"
+            /></label>
+            <label class="sim-field"
+              >Intensity (empty: default)
+              <input type="number" id="sim-failure-intensity" min="0" step="any"
+            /></label>
+            <label class="sim-field"
+              >Probability (%, empty: default)
+              <input type="number" id="sim-failure-probability" min="0" max="100"
+            /></label>
+            <label class="check"
+              ><input type="checkbox" id="sim-failure-gradual" /> Gradual recovery</label
+            >
+            <div class="pane-actions">
+              <button type="button" id="sim-failure-add">Add failure</button>
+              <button type="button" id="sim-failure-now">Inject at playhead</button>
+            </div>
+          </details>
+
+          <details>
+            <summary>Resilience</summary>
+            <label class="sim-field"
+              >Applies to
+              <select id="sim-link"></select
+            ></label>
+            <label class="sim-field"
+              >Timeout (ms, empty: none) <input type="number" id="sim-timeout" min="1"
+            /></label>
+            <label class="sim-field"
+              >Connect timeout (ms, empty: none) <input type="number" id="sim-connect" min="1"
+            /></label>
+            <label class="sim-field"
+              >Processing timeout (ms, empty: none)
+              <input type="number" id="sim-processing" min="1"
+            /></label>
+            <label class="sim-field"
+              >Attempts (1: no retry) <input type="number" id="sim-retries" min="1" max="10"
+            /></label>
+            <label class="sim-field"
+              >Backoff jitter
+              <select id="sim-jitter">
+                <option value="none">none</option>
+                <option value="equal">equal</option>
+                <option value="full">full</option>
+              </select></label
+            >
+            <label class="check"><input type="checkbox" id="sim-breaker" /> Circuit breaker</label>
+          </details>
+
+          <details>
+            <summary>Component settings</summary>
+            <label class="sim-field"
+              >Component
+              <select id="sim-component"></select
+            ></label>
+            <label class="sim-field"
+              >Processing time (ms) <input type="number" id="sim-service" min="0"
+            /></label>
+            <label class="sim-field"
+              >Concurrent work <input type="number" id="sim-concurrency" min="1" max="1000"
+            /></label>
+            <label class="sim-field"
+              >Calls its dependencies
+              <select id="sim-dispatch">
+                <option value="sequential">one after another</option>
+                <option value="parallel">all at once</option>
+              </select></label
+            >
+            <label class="sim-field" id="sim-extra-row"
+              ><span id="sim-extra-label"></span> <input type="number" id="sim-extra" min="0"
+            /></label>
+            <label class="sim-field" id="sim-mode-row"
+              ><span id="sim-mode-label"></span>
+              <select id="sim-mode"></select
+            ></label>
+          </details>
+
+          <details>
+            <summary>Full configuration (JSON)</summary>
+            <p class="muted small">
+              Every setting, including those without a control. Paste a saved configuration here.
+            </p>
+            <textarea
+              id="sim-json"
+              rows="10"
+              spellcheck="false"
+              aria-label="Configuration"
+            ></textarea>
+            <div class="pane-actions">
+              <button type="button" id="sim-json-apply">Apply configuration</button>
+            </div>
+          </details>
+
+          <p class="small" id="sim-clock" hidden></p>
+          <div id="sim-results" class="sim-results" hidden>
+            <div class="pane-actions">
+              <button type="button" id="sim-prev">Previous event</button>
+              <button type="button" id="sim-next">Next event</button>
+            </div>
+            <label class="check"
+              ><input type="checkbox" id="sim-autopause" /> Pause at important moments</label
+            >
+            <p class="small" id="sim-event" role="status" aria-live="polite"></p>
+
+            <h2 id="sim-component-heading">Component</h2>
+            <select id="sim-inspect" aria-label="Inspect component"></select>
+            <button type="button" id="sim-inspect-close" class="link" hidden>
+              Close inspector
+            </button>
+            <div id="sim-inspector"></div>
+            <p class="muted small" id="sim-component-empty" hidden>
+              This component has received no calls, so it has no charts.
+            </p>
+            <div id="sim-component-charts" hidden>
+              <p class="muted small" id="sim-component-bucket"></p>
+              <p class="muted small">Calls to it: succeeded, failed, retries</p>
+              <canvas
+                id="sim-chart-calls"
+                class="sim-chart"
+                width="320"
+                height="70"
+                role="img"
+                aria-label="Calls to the component over time"
+              ></canvas>
+              <p class="muted small">Most calls open at once</p>
+              <canvas
+                id="sim-chart-busy"
+                class="sim-chart"
+                width="320"
+                height="70"
+                role="img"
+                aria-label="Open calls to the component over time"
+              ></canvas>
+              <p class="muted small">Average latency of successful calls (ms)</p>
+              <canvas
+                id="sim-chart-time"
+                class="sim-chart"
+                width="320"
+                height="70"
+                role="img"
+                aria-label="Latency of calls to the component over time"
+              ></canvas>
+            </div>
+
+            <h2>Timeline</h2>
+            <ol id="sim-timeline" class="sim-list small"></ol>
+
+            <h2>Results</h2>
+            <div id="sim-metrics"></div>
+            <p class="muted small">Per second: succeeded, failed, retries</p>
+            <canvas id="sim-chart-traffic" class="sim-chart" width="320" height="70"></canvas>
+            <p class="muted small">Requests in flight (highest per point)</p>
+            <canvas
+              id="sim-chart-active"
+              class="sim-chart"
+              width="320"
+              height="70"
+              role="img"
+              aria-label="Requests in flight over time"
+            ></canvas>
+            <p class="small" id="sim-active-now"></p>
+            <p class="muted small">P95 latency of successful requests (ms)</p>
+            <canvas id="sim-chart-latency" class="sim-chart" width="320" height="70"></canvas>
+            <div id="sim-chart-queue-box">
+              <p class="muted small">Deepest queue</p>
+              <canvas id="sim-chart-queue" class="sim-chart" width="320" height="70"></canvas>
+            </div>
+
+            <h2>Components</h2>
+            <div id="sim-components"></div>
+
+            <h2>Compare</h2>
+            <div class="pane-actions">
+              <button type="button" id="sim-keep">Keep as run A</button>
+              <button type="button" id="sim-compare-with" hidden></button>
+            </div>
+            <div id="sim-compare"></div>
+
+            <div class="pane-actions">
+              <button type="button" id="sim-story">Make walkthrough story</button>
+              <button type="button" id="sim-download">Download results</button>
+            </div>
+          </div>
+        </section>
         <section
           id="pane-diagnostics"
           class="pane"

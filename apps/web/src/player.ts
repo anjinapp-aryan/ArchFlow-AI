@@ -81,6 +81,7 @@ export class Player {
     this.cameraDoc = undefined;
     this.plan = undefined;
     this.highlight = undefined;
+    this.layer = undefined;
     this.story = undefined;
     this.timeline = undefined;
     this.resetView();
@@ -250,7 +251,7 @@ export class Player {
   }
 
   /** Canvas CSS pixel -> world point, for the current view. */
-  private toWorld(px: number, py: number): { x: number; y: number } | undefined {
+  toWorld(px: number, py: number): { x: number; y: number } | undefined {
     const info = this.engine.loaded;
     if (!info) return undefined;
     const [bx, by, bw, bh] = this.currentBounds(info.bounds);
@@ -258,6 +259,20 @@ export class Player {
     const ch = this.canvas.clientHeight;
     const k = Math.min(cw / bw, ch / bh);
     return { x: bx + (px - (cw - bw * k) / 2) / k, y: by + (py - (ch - bh * k) / 2) / k };
+  }
+
+  // --- live layer (playback only: never drawn into exports) ------------------------------------
+  /** Painted over every frame; `map` turns world coordinates into canvas pixels. */
+  layer:
+    | ((
+        ctx: CanvasRenderingContext2D,
+        map: { k: number; ox: number; oy: number },
+        dpr: number,
+      ) => void)
+    | undefined;
+
+  redraw(): void {
+    this.requestRender();
   }
 
   // --- diagnostic highlight (playback only: never drawn into exports) -------------------------
@@ -373,6 +388,11 @@ export class Player {
     );
     const surface = { width: w, height: h, bounds: this.currentBounds(info.bounds) };
     this.timeline?.overlay(ctx, surface, this.t);
+    if (this.layer) {
+      const [bx, by, bw, bh] = surface.bounds;
+      const k = Math.min(w / bw, h / bh);
+      this.layer(ctx, { k, ox: (w - bw * k) / 2 - bx * k, oy: (h - bh * k) / 2 - by * k }, dpr);
+    }
     // diagnostic highlight: playback only, never drawn into exports
     if (this.highlight) drawOutlines(ctx, surface, this.highlight.rects, this.highlight.paths, dpr);
   }

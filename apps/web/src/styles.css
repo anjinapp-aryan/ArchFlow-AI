@@ -1787,3 +1787,96 @@ body.telling .view-chip.auto,
 body.telling .view-chip.off {
   display: none;
 }
+
+/* --- simulation ------------------------------------------------------------------------- */
+#pane-simulate > * {
+  flex: none;
+}
+#pane-simulate details[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#pane-simulate summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 4px 0;
+}
+.sim-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  margin-top: 8px;
+}
+.sim-field[hidden] {
+  display: none;
+}
+#sim-json {
+  width: 100%;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.sim-results {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sim-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.sim-table th,
+.sim-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 3px 6px 3px 0;
+  border-bottom: 1px solid var(--line);
+}
+.sim-table th {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.sim-list {
+  margin: 0;
+  padding-left: 18px;
+  max-height: 220px;
+  overflow: auto;
+}
+.sim-list:empty {
+  display: none;
+}
+#sim-timeline button {
+  text-align: left;
+  white-space: normal;
+  justify-content: flex-start;
+}
+#sim-timeline .sim-mark.failure {
+  color: var(--error);
+}
+#sim-timeline .sim-mark.recovery {
+  color: var(--ok);
+}
+.sim-chart {
+  width: 100%;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.pane-actions > [hidden] {
+  display: none;
+}
+.transport.sim-live {
+  opacity: 0.4;
+}
+#sim-timeline .sim-mark.mine {
+  font-weight: 600;
+  text-decoration: underline;
+}
+.sim-warning {
+  color: var(--warn);
+}
+#sim-status.error {
+  color: var(--error);
+}
