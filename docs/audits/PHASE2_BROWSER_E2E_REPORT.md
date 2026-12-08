@@ -32,3 +32,16 @@ Nine malformed inputs, a binary file and a file over 4 MB were refused with mess
 ## Not run
 
 Real touch devices, other browsers, screen readers, the live deployment (`smoke:live`), and the AI instruction feature (not part of Phase 2).
+
+## Retest after remediation (2026-12-08)
+
+The affected journeys were retested with automated browser tests (`apps/web/test/phase2-remediation.browser.test.ts`) against the production build with its real CSP. No manual pass was repeated.
+
+| Journey | Retested | Result |
+| --- | --- | --- |
+| A — diagnostics | Stale findings after a failed animate; findings during a simulation | Passed (G-1, U-7) |
+| B — themes | Light and Midnight through instant run, live pause, resume, reset and a WebM export; live overlay after a theme change | Passed (H-1, H-2) |
+| C — story | Source lines added and removed, undo, save and reopen, instant and live runs twice each, download during a live run, refused restart, short chapters | Passed (I-1, I-2, I-3, I-6, U-1, U-8) |
+| D — export | Dialog figures after a chapter preview; leaving a simulation during an export | Passed (E-1) |
+
+No console errors or warnings were recorded by these tests.

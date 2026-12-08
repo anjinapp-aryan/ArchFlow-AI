@@ -467,6 +467,7 @@ async function run(options: UserScenarioOptions | undefined, keepControls: boole
     if (!r.ok) {
       ui.origin.textContent = "Fix the errors in Diagnostics, then animate again.";
       setStale(true);
+      refreshQuality();
       return;
     }
     sourceKey = key;
@@ -479,6 +480,7 @@ async function run(options: UserScenarioOptions | undefined, keepControls: boole
     if (!loaded.ok) {
       showIssues([...r.issues, { level: "error", code: "engine.load", message: loaded.error }]);
       setStale(true);
+      refreshQuality();
       return;
     }
     setStale(false);
@@ -488,6 +490,7 @@ async function run(options: UserScenarioOptions | undefined, keepControls: boole
     times = eventTimes(r.document);
     ui.placeholder.hidden = true;
     fillScenarioControls(r, keepControls ? options : (options ?? undefined));
+    story!.release(); // a simulation of the previous animation ends here
     story!.setDocument(r.document, told);
     player.setStory(story!.shown);
     refreshTimeline();
@@ -588,9 +591,14 @@ function showStory(shown: Story | undefined, how: { seek?: number; play?: boolea
 function refreshQuality(message = ""): void {
   if (!player || !current) return;
   const doc = current.document;
+  const locked = stale
+    ? "These findings are from the last valid animation. Fix the source errors and animate again."
+    : edited
+      ? "Layout adjustments are paused while a simulation is shown. Go back to editing to change the layout."
+      : "";
   renderQuality(
     qualityFindings(doc, style().theme!, player.measureTitle),
-    { message, canUndo: beforeFix.length > 0 },
+    { message, canUndo: beforeFix.length > 0, locked, stale },
     {
       show: (f) => focusIssue({ nodes: f.nodes, edges: f.edges }, doc, f.code),
       fix: fixLayout,
@@ -695,6 +703,7 @@ const simulateHost: SimulateHost = {
     edited = base;
     current = { ...base, document, engineJson: r.engineJson };
     player.setCameraDocument(document);
+    story!.hold();
     story!.setDocument(document, told);
     player.setStory(story!.shown);
     setAutoCamera(true);
@@ -704,14 +713,19 @@ const simulateHost: SimulateHost = {
     updateExportInfo();
     player.loop = ui.loop.checked;
     player.speed = Number(ui.speed.value);
+    refreshQuality();
+    enableIssueFocus(false);
     return true;
   },
+  blocked: () => exportBlocks(),
   restore() {
     if (!player || !edited || exportBlocks()) return;
-    const back = edited;
+    // the theme may have changed while the simulation was shown
+    const back = withDocument(edited, edited.document) ?? edited;
     edited = undefined;
-    story!.setDocument(back.document, undefined);
+    story!.release();
     reload(back);
+    enableIssueFocus(true);
     showDocument(back);
     player.pause();
     player.seek(0);
@@ -731,6 +745,7 @@ const simulateHost: SimulateHost = {
   redraw: () => player?.redraw(),
   setLive(on) {
     if (on) player?.pause();
+    story?.suspend(on);
     const bar = $("transport");
     bar.inert = on;
     bar.classList.toggle("sim-live", on);
@@ -746,8 +761,16 @@ const simulateHost: SimulateHost = {
   },
 };
 
+/** "Show on diagram" of the source diagnostics refers to the edited animation only. */
+function enableIssueFocus(on: boolean): void {
+  for (const b of ui.issues.querySelectorAll<HTMLButtonElement>('[data-action="show"]')) {
+    b.disabled = !on;
+    b.title = on ? "" : "Go back to editing to show this on the diagram";
+  }
+}
+
 function fixLayout(f: Finding): void {
-  if (edited) return;
+  if (edited || stale) return;
   if (!current || !f.fix || exportBlocks()) return;
   const r = applyGeometryFix(current.document, f as Parameters<typeof applyGeometryFix>[1], {
     measureTitle: player!.measureTitle,
@@ -763,7 +786,7 @@ function fixLayout(f: Finding): void {
 }
 
 function undoFix(): void {
-  if (edited) return;
+  if (edited || stale) return;
   if (exportBlocks()) return;
   const last = beforeFix[beforeFix.length - 1];
   // restyle: the theme may have changed since that version was kept
@@ -798,6 +821,7 @@ function applyStyle(): void {
   }
   const at = player.time;
   const playing = player.isPlaying;
+  const layer = player.layer; // loading clears it; a simulation's overlay stays
   const loaded = player.load(r.engineJson);
   if (!loaded.ok) {
     showIssues(
@@ -809,6 +833,7 @@ function applyStyle(): void {
   player.setCameraDocument(current.document);
   player.setStory(story!.shown);
   if (focused) player.setHighlight(focused.highlight);
+  player.layer = layer;
   current = { ...current, engineJson: r.engineJson };
   refreshQuality();
   player.seek(at);
@@ -1102,6 +1127,7 @@ function updateExportInfo(): void {
 }
 
 function openExport(): void {
+  if (!exporting) story?.endPreview(); // the figures are of the whole story, as the video is
   updateExportInfo();
   if (!ui.exportDialog.open) ui.exportDialog.showModal();
 }
@@ -1666,10 +1692,13 @@ function wire(): void {
       ...(look.theme !== "default" ? { theme: look.theme } : {}),
       ...(look.dimInactive ? { dimInactive: true } : {}),
     };
+    // a live run shows the diagram itself: save the authored document and its story
+    const live = story?.isSuspended ? edited : undefined;
+    const told = live ? story!.authored : story?.value;
     const saved: CanonicalDocument = {
-      ...current.document,
+      ...(live ?? current).document,
       ...(Object.keys(presentation).length ? { presentation } : {}),
-      ...(story?.value ? { story: story.value } : {}),
+      ...(told ? { story: told } : {}),
     };
     const url = download(
       new Blob([JSON.stringify(saved, null, 2) + "\n"], { type: "application/json" }),

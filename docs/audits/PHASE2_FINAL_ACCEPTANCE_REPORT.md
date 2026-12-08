@@ -1,5 +1,7 @@
 # Phase 2 — Story and Layout Intelligence: final acceptance report (2026-12-08)
 
+> **Historical record.** The verdict below describes `2fb270a`. The blockers were fixed afterwards; the current verdict is **PASS WITH LIMITATIONS**, see `PHASE2_REMEDIATION_FINAL_REPORT.md`.
+
 ## Verdict: BLOCKED
 
 Phase 2 is not ready for acceptance. G, H and I are implemented and their main paths work in the real application, but two critical (P0) data-loss defects and two major (P1) defects remain. This is a short list of fixes, not a rebuild.

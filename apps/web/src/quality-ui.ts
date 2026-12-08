@@ -53,7 +53,8 @@ function el<K extends keyof HTMLElementTagNameMap>(
 
 export function renderQuality(
   findings: readonly Finding[],
-  state: { message: string; canUndo: boolean },
+  /** `locked`: why findings cannot be acted on now (then there are no fix or undo buttons). */
+  state: { message: string; canUndo: boolean; locked?: string; stale?: boolean },
   actions: QualityActions,
 ): void {
   const get = (id: string): HTMLElement => document.getElementById(id)!;
@@ -62,9 +63,9 @@ export function renderQuality(
   get("quality-count").textContent = findings.length
     ? `${count("error")} errors · ${count("warning")} warnings · ${count("info")} suggestions`
     : "No layout or readability problems found.";
-  get("quality-message").textContent = state.message;
+  get("quality-message").textContent = state.locked || state.message;
   const undo = get("quality-undo") as HTMLButtonElement;
-  undo.hidden = !state.canUndo;
+  undo.hidden = !state.canUndo || !!state.locked;
   undo.onclick = () => actions.undo();
 
   const button = (label: string, action: string, run: () => void): HTMLButtonElement => {
@@ -86,9 +87,10 @@ export function renderQuality(
         li.append(el("p", "issue-body", f.message));
         if (f.suggestion) li.append(el("p", "muted small", f.suggestion));
         const acts = el("div", "issue-actions");
-        if (f.nodes.length || f.edges.length)
+        if (!state.stale && (f.nodes.length || f.edges.length))
           acts.append(button("Show on diagram", "show", () => actions.show(f)));
-        if (f.fix) acts.append(button(FIX_LABEL[f.fix], "fix", () => actions.fix(f)));
+        if (f.fix && !state.locked)
+          acts.append(button(FIX_LABEL[f.fix], "fix", () => actions.fix(f)));
         li.append(acts, el("code", "muted small", f.code));
         list.append(li);
       }

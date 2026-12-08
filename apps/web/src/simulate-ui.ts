@@ -65,6 +65,8 @@ export interface SimulateHost {
   show(document: CanonicalDocument, story: Story | undefined): boolean;
   /** Back to the edited diagram. */
   restore(): void;
+  /** True (and the user is told) while the animation on screen must not be replaced. */
+  blocked(): boolean;
   time(): number;
   seek(ms: number): void;
   pause(): void;
@@ -661,12 +663,13 @@ export class SimulateUi {
   /** A new live run of the current configuration, shown at time 0 on the diagram. */
   private prepareLive(): boolean {
     const doc = this.host.diagram();
-    if (!doc) return false;
+    if (!doc || this.host.blocked()) return false;
     this.cancel();
     this.failed = false;
     const made = LiveRun.create(doc, this.config);
     if (!made.ok) {
       this.clearRun();
+      this.host.restore(); // nothing replaces the simulation on screen: leave it
       this.report(made.errors);
       return false;
     }
@@ -677,6 +680,7 @@ export class SimulateUi {
     }
     this.clearRun();
     if (!this.host.show(still.value.document, undefined)) {
+      this.host.restore();
       this.status("The animation engine refused the diagram.", true);
       return false;
     }
@@ -852,6 +856,8 @@ export class SimulateUi {
     };
     this.endLive();
     if (!this.host.show(view.document, undefined)) {
+      this.clearRun();
+      this.host.restore();
       this.status("The animation engine refused the run.", true);
       return false;
     }
@@ -889,11 +895,11 @@ export class SimulateUi {
 
   /** Back to the initial state: nothing run, the diagram as edited. */
   private reset(): void {
+    if (this.active && this.host.blocked()) return;
     this.cancel();
     this.failed = false;
-    const had = this.active;
     this.clearRun();
-    if (had) this.host.restore();
+    this.host.restore(); // does nothing when the edited diagram is already shown
     this.cursor = -1;
     this.lastTime = 0;
     this.renderClock(0);
@@ -920,7 +926,7 @@ export class SimulateUi {
 
   private exit(): void {
     this.cancel();
-    if (!this.active) return;
+    if (!this.active || this.host.blocked()) return;
     this.clearRun();
     this.host.restore();
     this.controls();

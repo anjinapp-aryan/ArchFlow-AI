@@ -108,7 +108,12 @@ async function download(): Promise<unknown> {
   const t0 = Date.now();
   for (;;) {
     const f = readdirSync(downloads).find((x) => x.endsWith(".json"));
-    if (f) return JSON.parse(readFileSync(join(downloads, f), "utf8"));
+    if (f)
+      try {
+        return JSON.parse(readFileSync(join(downloads, f), "utf8"));
+      } catch {
+        // the file can appear before the browser has finished writing it
+      }
     if (Date.now() - t0 > 20_000) throw new Error("no download");
     await new Promise((r) => setTimeout(r, 200));
   }

@@ -1,6 +1,17 @@
 # Phase 2 acceptance — defect register (2026-12-08, `main` at `2fb270a`)
 
-No application code was changed. Every fix below is a proposal awaiting approval.
+No application code was changed by the acceptance. The entries below are the original findings.
+
+## Status after remediation (2026-12-08, working tree, not committed)
+
+| Status | Defects |
+| --- | --- |
+| Fixed, each with a browser regression test | I-1, U-1, I-2, H-1, H-2, U-7, U-8, G-1, E-1, I-3, I-6 |
+| Fixed as part of the above | ENV-1 (targeted lint and format exclusion) |
+| Open, P2 | I-4, I-5, U-4, U-5, U-6 |
+| Open, P3 | G-2, G-3, G-5, G-6, G-7, H-3, H-4, I-7, I-8, I-9, U-9, U-10, U-11 |
+
+**Open: P0 0, P1 0, P2 5, P3 13.** Root causes and remaining limits: `PHASE2_REMEDIATION_FINAL_REPORT.md`.
 
 **Counts: P0 2, P1 2, P2 11, P3 14, environment 1.** All are product defects except ENV-1. "Lead" means re-reproduced by the acceptance lead; the rest were reproduced twice by the reporting agent (I-5 and U-4/I-10 are also visible statically). Lead logs: `agents/lead/{verify,rerun}.log`.
 

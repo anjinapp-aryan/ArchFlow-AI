@@ -18,6 +18,8 @@ export default tseslint.config(
       "docs/**",
       "licenses/**",
       "fixtures/golden/**",
+      // another tool's untracked runtime files, not part of this project
+      ".github/modernize/**",
     ],
   },
   js.configs.recommended,

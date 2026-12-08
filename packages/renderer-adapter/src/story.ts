@@ -324,50 +324,133 @@ export function outlineStory(doc: CanonicalDocument): Story {
   return { title: clip(doc.diagram.name || "Architecture story", 200), chapters };
 }
 
+type Diagram = CanonicalDocument["diagram"];
+type Edge = Diagram["edges"][number];
+
+/**
+ * The connector of `next` that is `edge` of `previous`. Importers number connectors by position,
+ * so an id alone does not identify one: endpoints and label do. A relabelled connector still
+ * matches when it is the only one between its two components. Anything ambiguous matches nothing.
+ */
+function sameConnector(edge: Edge, previous: Diagram, next: Diagram): string | undefined {
+  const between = (e: Edge): boolean => e.from === edge.from && e.to === edge.to;
+  const alike = (e: Edge): boolean => between(e) && (e.label ?? "") === (edge.label ?? "");
+  const before = previous.edges.filter(alike);
+  const after = next.edges.filter(alike);
+  if (after.length > 0)
+    return after.length === before.length
+      ? after[before.findIndex((e) => e.id === edge.id)]?.id
+      : undefined;
+  const pair = next.edges.filter(between);
+  return pair.length === 1 && previous.edges.filter(between).length === 1 ? pair[0]!.id : undefined;
+}
+
+/** The group of `next` that is group `id` of `previous`: by unique label, else by unchanged ids. */
+function sameGroup(id: string, previous: Diagram, next: Diagram): string | undefined {
+  const label = previous.groups.find((g) => g.id === id)?.label;
+  const named = next.groups.filter((g) => g.label === label);
+  if (label && named.length === 1 && previous.groups.filter((g) => g.label === label).length === 1)
+    return named[0]!.id;
+  return previous.groups.length === next.groups.length && next.groups.some((g) => g.id === id)
+    ? id
+    : undefined;
+}
+
 /**
  * A story after its diagram changed: references to elements that no longer exist are removed and
- * listed, so a stale chapter can never point at something else or block the animation.
+ * listed, so a stale chapter can never point at something else or block the animation. With
+ * `previous`, the document the story referred to, connectors and groups are followed to their new
+ * ids.
  */
 export function reconcileStory(
   story: Story,
   doc: CanonicalDocument,
+  previous?: CanonicalDocument,
 ): { story: Story; dropped: string[] } {
-  const nodes = new Set(doc.diagram.nodes.map((n) => n.id));
-  const edges = new Set(doc.diagram.edges.map((e) => e.id));
-  const groups = new Set(doc.diagram.groups.map((g) => g.id));
+  const next = doc.diagram;
+  const old = previous?.diagram;
+  const nodes = new Set(next.nodes.map((n) => n.id));
+  const edges = new Set(next.edges.map((e) => e.id));
+  const groups = new Set(next.groups.map((g) => g.id));
   const dropped = new Set<string>();
-  const keep = (ids: string[] | undefined, known: Set<string>): string[] | undefined =>
-    ids?.filter((id) => known.has(id) || !dropped.add(id));
+  const lost = (what: string): undefined => void dropped.add(what);
+  const node = (id: string): string | undefined => (nodes.has(id) ? id : lost(id));
+  const edge = (id: string): string | undefined => {
+    if (!old) return edges.has(id) ? id : lost(id);
+    const was = old.edges.find((e) => e.id === id);
+    if (!was) return lost(id);
+    const name = (n: string): string => old.nodes.find((x) => x.id === n)?.label || n;
+    return (
+      sameConnector(was, old, next) ??
+      lost(`connector ${name(was.from)} → ${name(was.to)}${was.label ? ` (${was.label})` : ""}`)
+    );
+  };
+  const group = (id: string): string | undefined =>
+    (old ? sameGroup(id, old, next) : groups.has(id) ? id : undefined) ?? lost(id);
+  const keep = (ids: string[], follow: (id: string) => string | undefined): string[] =>
+    ids.flatMap((id) => follow(id) ?? []);
   const refs = <T extends { nodes?: string[] | undefined; edges?: string[] | undefined }>(
     x: T,
   ): T => ({
     ...x,
-    ...(x.nodes ? { nodes: keep(x.nodes, nodes) } : {}),
-    ...(x.edges ? { edges: keep(x.edges, edges) } : {}),
+    ...(x.nodes ? { nodes: keep(x.nodes, node) } : {}),
+    ...(x.edges ? { edges: keep(x.edges, edge) } : {}),
   });
   const chapters = story.chapters.map((c) => {
     const out = refs(c);
-    if (c.captions)
-      out.captions = c.captions.map((t) => {
-        if (t.nodeId === undefined || nodes.has(t.nodeId)) return t;
-        dropped.add(t.nodeId);
-        const rest = { ...t };
-        delete rest.nodeId;
-        return rest;
-      });
+    if (c.captions) out.captions = reconcileCaptions(c.captions, node, lost);
     if (c.camera)
       out.camera = c.camera.map((k) => {
-        const next = refs(k);
-        if (k.groupId !== undefined && !groups.has(k.groupId)) {
-          dropped.add(k.groupId);
-          delete next.groupId;
+        const moved = refs(k);
+        if (k.groupId !== undefined) {
+          const to = group(k.groupId);
+          if (to === undefined) delete moved.groupId;
+          else moved.groupId = to;
         }
-        return next;
+        return moved;
       });
-    if (c.highlights) out.highlights = c.highlights.map(refs);
+    if (c.highlights) {
+      // a highlight with nothing left would blank the chapter's outline for its time
+      const left = c.highlights.map(refs).filter((h) => h.nodes?.length || h.edges?.length);
+      if (left.length) out.highlights = left;
+      else delete out.highlights;
+    }
     return out;
   });
   return { story: { ...story, chapters }, dropped: [...dropped].sort() };
+}
+
+/**
+ * A callout whose component is gone becomes a bottom or top caption where there is free time:
+ * two captions in one place at one time would make the document invalid.
+ */
+function reconcileCaptions(
+  captions: Caption[],
+  node: (id: string) => string | undefined,
+  lost: (what: string) => void,
+): Caption[] {
+  const out: (Caption | undefined)[] = captions.map((t) =>
+    t.nodeId === undefined || node(t.nodeId) !== undefined ? t : undefined,
+  );
+  captions.forEach((t, i) => {
+    if (out[i]) return;
+    const rest: Caption = { ...t };
+    delete rest.nodeId;
+    delete rest.position;
+    const free = (position: "bottom" | "top"): boolean =>
+      !out.some(
+        (o) =>
+          o &&
+          o.nodeId === undefined &&
+          (o.position ?? "bottom") === position &&
+          o.atMs < t.atMs + t.durationMs &&
+          t.atMs < o.atMs + o.durationMs,
+      );
+    if (free("bottom")) out[i] = rest;
+    else if (free("top")) out[i] = { ...rest, position: "top" };
+    else lost(`caption “${t.text}”`);
+  });
+  return out.filter((t) => t !== undefined);
 }
 
 // --- editing (pure: each returns a new story) ---------------------------------------------------
@@ -406,11 +489,15 @@ export function resizeChapter(c: Chapter, durationMs: number): Chapter {
     items
       .filter((x) => x.atMs + 100 <= durationMs)
       .map((x) => ({ ...x, durationMs: Math.min(x.durationMs, durationMs - x.atMs) }));
-  return {
+  const out: Chapter = {
     ...c,
     durationMs,
     ...(c.captions ? { captions: cut(c.captions) } : {}),
     ...(c.highlights ? { highlights: cut(c.highlights) } : {}),
     ...(c.camera ? { camera: c.camera.filter((k) => k.atMs <= durationMs) } : {}),
   };
+  // an empty list is not the same as no list: `highlights: []` outlines nothing
+  for (const key of ["captions", "highlights", "camera"] as const)
+    if (out[key]?.length === 0) delete out[key];
+  return out;
 }

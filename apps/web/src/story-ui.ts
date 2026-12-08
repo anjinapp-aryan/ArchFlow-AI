@@ -35,6 +35,8 @@ interface Kept {
   key: string;
   nodes: string[];
   story: Story | undefined;
+  /** The document `story` refers to. */
+  doc: CanonicalDocument | undefined;
   /** The story the source itself carried, to notice when the source brings a new one. */
   fromSource: string;
 }
@@ -61,7 +63,21 @@ export class StoryEditor {
   private story: Story | undefined;
   /** Stories of the diagrams opened in this session, so switching examples loses nothing. */
   private readonly kept: Kept[] = [];
-  private undoStack: (Story | undefined)[] = [];
+  /** Each step with the document it refers to: the diagram may have changed since. */
+  private undoStack: { story: Story | undefined; doc: CanonicalDocument }[] = [];
+  /** Stories of simulation views, never mixed with the authored ones. */
+  private readonly scratch: Kept[] = [];
+  private held:
+    | {
+        entry: Kept | undefined;
+        doc: CanonicalDocument | undefined;
+        story: Story | undefined;
+        undoStack: StoryEditor["undoStack"];
+        selected: number;
+        active: boolean;
+      }
+    | undefined;
+  private suspended = false;
   private selected = 0;
   private previewing: number | undefined;
   private active = false;
@@ -88,9 +104,18 @@ export class StoryEditor {
     return this.story;
   }
 
+  /** The authored story, also while a simulation has set it aside. */
+  get authored(): Story | undefined {
+    return this.held ? this.held.story : this.story;
+  }
+
+  get isSuspended(): boolean {
+    return this.suspended;
+  }
+
   /** What the player should show now: one chapter while it is previewed, else the whole story. */
   get shown(): Story | undefined {
-    if (!this.active || !this.story) return undefined;
+    if (this.suspended || !this.active || !this.story) return undefined;
     const solo = this.previewing === undefined ? undefined : this.story.chapters[this.previewing];
     return solo ? { ...this.story, chapters: [solo] } : this.story;
   }
@@ -114,24 +139,66 @@ export class StoryEditor {
     this.host.show(this.shown, {});
   }
 
+  /** Set the authored story aside while the player shows a simulation of the diagram. */
+  hold(): void {
+    if (this.held) return;
+    const { entry, doc, story, undoStack, selected, active } = this;
+    this.held = { entry, doc, story, undoStack, selected, active };
+    this.entry = this.doc = this.story = undefined;
+    this.undoStack = [];
+    this.selected = 0;
+    this.active = false;
+    this.previewing = undefined;
+  }
+
+  /** Bring the authored story back exactly as it was set aside. */
+  release(): void {
+    this.suspended = false;
+    if (!this.held) return this.render();
+    Object.assign(this, this.held);
+    this.held = undefined;
+    this.previewing = undefined;
+    this.message = "";
+    this.render();
+  }
+
+  /** A live simulation owns the canvas: no story playback or editing until it ends. */
+  suspend(on: boolean): void {
+    this.suspended = on;
+    if (on) {
+      this.active = false;
+      this.previewing = undefined;
+    }
+    this.render();
+  }
+
   /**
    * A new animation was loaded. `source` is the story carried by its source document. A story
    * edited here stays with its diagram; references the diagram no longer has are removed.
    */
   setDocument(doc: CanonicalDocument, source: Story | undefined): void {
-    if (this.entry) this.entry.story = this.story;
+    if (this.entry) {
+      this.entry.story = this.story;
+      this.entry.doc = this.doc;
+    }
+    const kept = this.held ? this.scratch : this.kept;
     const key = JSON.stringify([doc.diagram.id, doc.diagram.name]);
     const nodes = doc.diagram.nodes.map((n) => n.id);
     // typed descriptions share an id and a default name: most components must match too
-    let entry = this.kept.find(
+    let entry = kept.find(
       (k) =>
         k.key === key && k.nodes.filter((id) => nodes.includes(id)).length * 2 >= k.nodes.length,
     );
-    if (!entry) this.kept.push((entry = { key, nodes, story: undefined, fromSource: "" }));
+    if (!entry)
+      kept.push((entry = { key, nodes, story: undefined, doc: undefined, fromSource: "" }));
     entry.nodes = nodes;
     const carried = source ? JSON.stringify(source) : "";
-    let story = carried && entry.fromSource !== carried ? source : entry.story;
-    entry.fromSource = carried;
+    const fresh = carried !== "" && entry.fromSource !== carried;
+    let story = fresh ? source : entry.story;
+    // a story from the source refers to this document; an edited one to the one before
+    const previous = fresh ? undefined : entry.doc;
+    // loading without a source story must not forget the one the source last carried
+    if (carried) entry.fromSource = carried;
     if (entry !== this.entry) {
       this.undoStack = [];
       this.selected = 0;
@@ -142,7 +209,7 @@ export class StoryEditor {
     this.previewing = undefined;
     this.message = "";
     if (story) {
-      const r = reconcileStory(story, doc);
+      const r = reconcileStory(story, doc, previous);
       story = r.story;
       if (r.dropped.length > 0)
         this.message = `Removed from the story, no longer in the diagram: ${r.dropped.join(", ")}.`;
@@ -177,7 +244,7 @@ export class StoryEditor {
         return false;
       }
     }
-    this.undoStack.push(this.story);
+    this.undoStack.push({ story: this.story, doc: this.doc });
     if (this.undoStack.length > UNDO_LIMIT) this.undoStack.shift();
     this.story = story;
     if (!story) this.active = false;
@@ -190,12 +257,16 @@ export class StoryEditor {
   }
 
   private undo(): void {
-    if (this.undoStack.length === 0) return;
-    this.story = this.undoStack.pop();
+    const step = this.undoStack.pop();
+    if (!step || !this.doc) return;
+    const r = step.story && reconcileStory(step.story, this.doc, step.doc);
+    this.story = r?.story;
     if (!this.story) this.active = false;
     this.previewing = undefined;
     this.selected = Math.max(0, Math.min(this.selected, (this.story?.chapters.length ?? 1) - 1));
-    this.message = "Undone.";
+    this.message = r?.dropped.length
+      ? `Undone, without what is no longer in the diagram: ${r.dropped.join(", ")}.`
+      : "Undone.";
     this.host.show(this.shown, {});
     this.render();
   }
@@ -274,7 +345,12 @@ export class StoryEditor {
     $<HTMLButtonElement>("story-undo").disabled = this.undoStack.length === 0;
     $("story-empty").hidden = story !== undefined;
     $("story-body").hidden = !story;
-    $("story-message").textContent = this.message;
+    // everything but the message, which must stay readable
+    for (const child of $("pane-story").children as HTMLCollectionOf<HTMLElement>)
+      child.inert = this.suspended && !child.contains($("story-message"));
+    $("story-message").textContent = this.suspended
+      ? "Story mode is paused while a live simulation runs. Reset or go back to editing to use it."
+      : this.message;
     if (!story) return;
     $("story-total").textContent =
       `${story.chapters.length} chapter${story.chapters.length === 1 ? "" : "s"} · ${secs(storyDuration(story))} s`;
@@ -521,11 +597,17 @@ export class StoryEditor {
     const bottom = (c.captions ?? []).filter((t) => !t.nodeId && t.position !== "top");
     let atMs = Math.max(0, ...bottom.map((t) => t.atMs + t.durationMs));
     let captions = c.captions ?? [];
-    if (atMs + 500 > c.durationMs) {
-      const last = [...bottom].sort((a, b) => b.atMs - a.atMs)[0]!;
+    const last = [...bottom].sort((a, b) => b.atMs - a.atMs)[0];
+    if (last && atMs + 500 > c.durationMs) {
       const half = Math.floor(last.durationMs / 2);
       captions = captions.map((t) => (t.id === last.id ? { ...t, durationMs: half } : t));
       atMs = last.atMs + half;
+    }
+    // a caption lasts at least 0.1 s
+    if ((last && last.durationMs < 200) || c.durationMs - atMs < 100) {
+      this.message = "No room for another caption: make the chapter longer first.";
+      this.render();
+      return;
     }
     const caption: Caption = {
       id: freeStoryId(this.story!, "caption"),

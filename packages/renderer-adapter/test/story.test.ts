@@ -231,3 +231,110 @@ describe("story and the engine", () => {
     expect(serializeEngineDocument(told.document)).toBe(serializeEngineDocument(plain.document));
   });
 });
+
+describe("following references across a source edit", () => {
+  const diagram = (edges: [string, string, string, string?][]): CanonicalDocument => ({
+    ...doc,
+    diagram: {
+      ...doc.diagram,
+      nodes: ["a", "b", "c"].map((id) => ({ ...nodeA, id, label: id.toUpperCase() })),
+      groups: [],
+      edges: edges.map(([id, from, to, label]) => ({
+        ...doc.diagram.edges[0]!,
+        label: undefined,
+        id,
+        from,
+        to,
+        ...(label ? { label } : {}),
+      })),
+    },
+  });
+  const told = (edges: string[]): Story => ({
+    chapters: [{ id: "c1", title: "C", fromMs: 0, durationMs: 1000, edges }],
+  });
+  const follow = (
+    from: CanonicalDocument,
+    to: CanonicalDocument,
+    ids: string[],
+  ): { edges: string[] | undefined; dropped: string[] } => {
+    const r = reconcileStory(told(ids), to, from);
+    return { edges: r.story.chapters[0]!.edges, dropped: r.dropped };
+  };
+  const before = diagram([
+    ["e1", "a", "b"],
+    ["e2", "b", "c", "read"],
+  ]);
+
+  it("follows a renumbered or relabelled connector", () => {
+    const inserted = diagram([
+      ["e1", "c", "a"],
+      ["e2", "a", "b"],
+      ["e3", "b", "c", "read"],
+    ]);
+    expect(follow(before, inserted, ["e1", "e2"])).toEqual({ edges: ["e2", "e3"], dropped: [] });
+    const relabelled = diagram([["e1", "b", "c", "write"]]);
+    expect(follow(before, relabelled, ["e2"])).toEqual({ edges: ["e1"], dropped: [] });
+  });
+
+  it("reports a removed or ambiguous connector instead of taking another one", () => {
+    const removed = diagram([["e1", "b", "c", "read"]]);
+    expect(follow(before, removed, ["e1"])).toEqual({
+      edges: [],
+      dropped: ["connector A → B"],
+    });
+    const doubled = diagram([
+      ["e1", "a", "b"],
+      ["e2", "a", "b"],
+    ]);
+    expect(follow(before, doubled, ["e1"]).edges).toEqual([]);
+    expect(follow(doubled, doubled, ["e2"]).edges).toEqual(["e2"]);
+  });
+
+  it("does not take a reversed connector for the same one (also on sequence diagrams)", () => {
+    expect(follow(before, diagram([["e1", "b", "a"]]), ["e1"])).toEqual({
+      edges: [],
+      dropped: ["connector A → B"],
+    });
+  });
+
+  it("moves a callout of a removed component to a free place, never into an overlap", () => {
+    const caption = { atMs: 0, durationMs: 1000, text: "t" };
+    const story: Story = {
+      chapters: [
+        {
+          id: "c1",
+          title: "C",
+          fromMs: 0,
+          durationMs: 1000,
+          captions: [
+            { ...caption, id: "k1" },
+            { ...caption, id: "k2", nodeId: "gone" },
+          ],
+          highlights: [{ atMs: 0, durationMs: 500, nodes: ["gone"] }],
+        },
+      ],
+    };
+    const r = reconcileStory(story, before, before);
+    expect(r.story.chapters[0]!.captions![1]).toMatchObject({ id: "k2", position: "top" });
+    expect(r.story.chapters[0]).not.toHaveProperty("highlights");
+    expect(validateCanonical({ ...before, story: r.story }).errors).toEqual(
+      validateCanonical(before).errors,
+    );
+  });
+
+  it("leaves no empty list behind when a chapter is shortened", () => {
+    const short = resizeChapter(
+      {
+        id: "c1",
+        title: "C",
+        fromMs: 0,
+        durationMs: 4000,
+        highlights: [{ atMs: 3000, durationMs: 500, nodes: ["a"] }],
+        captions: [{ id: "k", atMs: 3000, durationMs: 500, text: "t" }],
+        camera: [{ atMs: 3000 }],
+      },
+      1000,
+    );
+    expect(Object.keys(short).sort()).toEqual(["durationMs", "fromMs", "id", "title"]);
+  });
+});
