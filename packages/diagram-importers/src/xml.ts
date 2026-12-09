@@ -20,11 +20,10 @@ export interface XmlLimits {
 export const DEFAULT_XML_LIMITS: XmlLimits = { maxElements: 50_000, maxDepth: 64 };
 
 export class XmlError extends Error {
-  constructor(
-    readonly code: "doctype" | "malformed" | "limit",
-    message: string,
-  ) {
+  readonly code: "doctype" | "malformed" | "limit";
+  constructor(code: "doctype" | "malformed" | "limit", message: string) {
     super(message);
+    this.code = code;
   }
 }
 

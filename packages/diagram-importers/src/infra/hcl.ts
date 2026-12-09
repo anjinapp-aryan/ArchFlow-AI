@@ -54,12 +54,12 @@ export interface HclError {
 export type HclParseResult = { ok: true; body: HclBody } | { ok: false; error: HclError };
 
 class HclFailure extends Error {
-  constructor(
-    message: string,
-    readonly line: number,
-    readonly limit = false,
-  ) {
+  readonly line: number;
+  readonly limit: boolean;
+  constructor(message: string, line: number, limit = false) {
     super(message);
+    this.line = line;
+    this.limit = limit;
   }
 }
 
@@ -91,12 +91,13 @@ interface Budget {
 class Lexer {
   pos: number;
   line: number;
-  constructor(
-    private readonly src: string,
-    private readonly budget: Budget,
-    private readonly tdepth: number,
-    line = 1,
-  ) {
+  private readonly src: string;
+  private readonly budget: Budget;
+  private readonly tdepth: number;
+  constructor(src: string, budget: Budget, tdepth: number, line = 1) {
+    this.src = src;
+    this.budget = budget;
+    this.tdepth = tdepth;
     this.pos = 0;
     this.line = line;
   }
@@ -363,10 +364,12 @@ export function templateRefs(text: string): string[] {
 
 class Parser {
   i = 0;
-  constructor(
-    private readonly toks: Tok[],
-    private readonly src: string,
-  ) {}
+  private readonly toks: Tok[];
+  private readonly src: string;
+  constructor(toks: Tok[], src: string) {
+    this.toks = toks;
+    this.src = src;
+  }
 
   private skipNl(): void {
     while (this.toks[this.i]!.k === "nl") this.i++;

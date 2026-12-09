@@ -151,7 +151,10 @@ function decodePointer(ref: string): string[] | undefined {
 class Resolver {
   unresolved = 0;
   cycles = 0;
-  constructor(private readonly root: Record<string, Json>) {}
+  private readonly root: Record<string, Json>;
+  constructor(root: Record<string, Json>) {
+    this.root = root;
+  }
 
   lookup(ref: string): Json {
     const parts = decodePointer(ref);

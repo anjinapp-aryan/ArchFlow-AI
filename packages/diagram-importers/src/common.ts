@@ -70,7 +70,10 @@ export class IdMapper {
   private readonly map = new Map<string, string>();
   private readonly used = new Set<string>();
   rewritten = 0;
-  constructor(private readonly fallbackPrefix: string) {}
+  private readonly fallbackPrefix: string;
+  constructor(fallbackPrefix: string) {
+    this.fallbackPrefix = fallbackPrefix;
+  }
   get(source: string): string | undefined {
     return this.map.get(source);
   }
