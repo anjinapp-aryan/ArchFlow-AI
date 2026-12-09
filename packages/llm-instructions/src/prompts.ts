@@ -69,6 +69,8 @@ export interface PromptManifest {
   history: { promptVersion: string; date: string; outputSchema: string; notes: string }[];
   /** "Explain with AI" prompts (`explain/`, prompt 1.5.0+), versioned with the same master version. */
   explain?: ExplainManifest;
+  /** Architecture assistant prompts (`assistant/`, prompt 1.6.0+), versioned with the same master version. */
+  assistant?: AssistantManifest;
 }
 
 /** Manifest section of the "Explain with AI" prompts (`explain/*.md`). */
@@ -80,6 +82,16 @@ export interface ExplainManifest {
   files: Record<string, { version: string; sha256: string }>;
 }
 
+/** Manifest section of the architecture assistant prompts (`assistant/*.md`). */
+export interface AssistantManifest {
+  /** Reply schema per workflow, e.g. `{"chat": "archflow.chat/1"}`. */
+  outputSchemas: Record<string, string>;
+  generation: { temperature: number; maxOutputTokens: number };
+  /** Always sent, in this order; every other `assistant/workflow-<name>.md` is selected by workflow. */
+  core: string[];
+  files: Record<string, { version: string; sha256: string }>;
+}
+
 export interface PromptLibrary {
   manifest: PromptManifest;
   core: PromptDoc[];
@@ -87,6 +99,8 @@ export interface PromptLibrary {
   examples: PromptExample[];
   /** "Explain with AI": core prompts and one guidance file per mode (absent in older libraries). */
   explain?: { core: PromptDoc[]; modes: PromptDoc[] };
+  /** Architecture assistant: core prompts and one guidance file per workflow. */
+  assistant?: { core: PromptDoc[]; workflows: PromptDoc[] };
   /** Files whose text differs from the hash recorded in the manifest (local edits). */
   modified: string[];
 }
@@ -219,7 +233,25 @@ export function loadPromptLibrary(root: string = PROMPTS_DIR): PromptLibrary {
         ),
       }
     : undefined;
-  return { manifest, core, domains, examples, ...(explain ? { explain } : {}), modified };
+  const as = manifest.assistant;
+  const assistant = as
+    ? {
+        core: docs(as.core, as.files),
+        workflows: docs(
+          Object.keys(as.files).filter((p) => !as.core.includes(p)),
+          as.files,
+        ),
+      }
+    : undefined;
+  return {
+    manifest,
+    core,
+    domains,
+    examples,
+    ...(explain ? { explain } : {}),
+    ...(assistant ? { assistant } : {}),
+    modified,
+  };
 }
 
 let cached: PromptLibrary | undefined;

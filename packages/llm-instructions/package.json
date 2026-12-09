@@ -12,6 +12,7 @@
     "@archflow/renderer-adapter": "0.1.0"
   },
   "dependencies": {
+    "@archflow/architecture-intelligence": "0.1.0",
     "zod": "4.6.7"
   }
 }

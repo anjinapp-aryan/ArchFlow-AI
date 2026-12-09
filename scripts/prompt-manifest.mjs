@@ -54,10 +54,12 @@ function scan(dirs) {
   return out;
 }
 
-// "Convert to Instructions" files live in `files`; the "Explain with AI" prompts (explain/) in
-// their own section `explain.files`, under the same master prompt version.
+// "Convert to Instructions" files live in `files`; the "Explain with AI" prompts (explain/) and the
+// architecture assistant prompts (assistant/) in their own sections, under the same master
+// prompt version.
 const files = scan(["core", "domains", "examples"]);
 const explainFiles = scan(["explain"]);
+const assistantFiles = scan(["assistant"]);
 const changed = [];
 const problems = [];
 function compare(onDisk, recorded) {
@@ -74,6 +76,7 @@ function compare(onDisk, recorded) {
 }
 compare(files, manifest.files);
 compare(explainFiles, manifest.explain?.files ?? {});
+compare(assistantFiles, manifest.assistant?.files ?? {});
 
 const rel = relative(process.cwd(), manifestFile);
 if (values.check || !values.write) {
@@ -106,6 +109,27 @@ if (Object.keys(explainFiles).length || manifest.explain) {
     generation: manifest.explain?.generation ?? { temperature: 0.2, maxOutputTokens: 3000 },
     core: (manifest.explain?.core ?? core).filter((p) => explainFiles[p]),
     files: explainFiles,
+  };
+}
+if (Object.keys(assistantFiles).length || manifest.assistant) {
+  const core = [
+    "assistant/system-prompt.md",
+    "assistant/safety-rules.md",
+    "assistant/grounding-rules.md",
+  ];
+  manifest.assistant = {
+    outputSchemas: manifest.assistant?.outputSchemas ?? {
+      requirements: "archflow.requirements/1",
+      architecture: "archflow.architecture/1",
+      alternatives: "archflow.alternatives/1",
+      decisions: "archflow.adr/1",
+      review: "archflow.review/1",
+      change: "archflow.change/1",
+      chat: "archflow.chat/1",
+    },
+    generation: manifest.assistant?.generation ?? { temperature: 0.2, maxOutputTokens: 4000 },
+    core: (manifest.assistant?.core ?? core).filter((p) => assistantFiles[p]),
+    files: assistantFiles,
   };
 }
 manifest.history.unshift({

@@ -1,7 +1,11 @@
 import {
+  ASSISTANT_BODY_LIMIT,
+  ASSISTANT_WORKFLOW_WEIGHT,
   EXPLAIN_BODY_LIMIT,
   PROMPT_LIMITS,
+  handleAssistantRequest,
   handleExplainRequest,
+  peekAssistantWorkflow,
   handleInstructionsRequest,
   readLlmConfig,
   type ConfigResult,
@@ -30,6 +34,11 @@ import {
  * `POST /api/explain` ("Explain with AI", `handleExplainRequest`) passes the same checks and
  * shares the same rate-limit bindings; only its body cap is larger (24 KB, `EXPLAIN_BODY_LIMIT`)
  * because it carries a bounded architecture summary instead of one line.
+ *
+ * `POST /api/assistant` (the architecture assistant, `handleAssistantRequest`) passes the same
+ * checks with a 48 KB body cap. Every call draws one unit from the same per-IP and site-wide
+ * limits; a cost-sensitive workflow (`alternatives`: several architectures in one reply) draws
+ * `ASSISTANT_WORKFLOW_WEIGHT` units, so it cannot be used to get around the budget.
  */
 
 /** Cloudflare Workers Rate Limiting binding (the part used here). */
@@ -61,6 +70,7 @@ export interface WorkerOptions {
 
 export const API_PATH = "/api/instructions";
 export const EXPLAIN_PATH = "/api/explain";
+export const ASSISTANT_PATH = "/api/assistant";
 
 const NOT_CONFIGURED =
   "AI conversion is not configured on this site yet. You can still write the instructions by hand.";
@@ -118,6 +128,8 @@ async function guarded(
   request: Request,
   env: WorkerEnv,
   maxBodyBytes: number,
+  /** Rate-limit units for this request, known only once the body is read (default 1). */
+  weigh?: (body: string) => number,
 ): Promise<{ ok: true; body: string } | { ok: false; response: Response }> {
   const no = (response: Response) => ({ ok: false, response }) as const;
   if (request.method !== "POST")
@@ -160,6 +172,21 @@ async function guarded(
   // 4. the body, capped while reading
   const body = await readCapped(request, maxBodyBytes);
   if (body === undefined) return no(refuse(413, "input.too_long", "Request too large."));
+  // the extra units of an expensive request come out of the same two budgets
+  for (let i = 1; i < (weigh?.(body) ?? 1); i++) {
+    if (!(await env.AI_IP_LIMIT.limit({ key: `ip:${ip}` })).success)
+      return no(
+        refuse(429, "llm.rate_limited", "Too many conversions; wait a minute and try again.", {
+          "Retry-After": "60",
+        }),
+      );
+    if (!(await env.AI_GLOBAL_LIMIT.limit({ key: "site" })).success)
+      return no(
+        refuse(429, "llm.busy", "The AI service is busy; try again in a minute.", {
+          "Retry-After": "60",
+        }),
+      );
+  }
   return { ok: true, body };
 }
 
@@ -214,6 +241,31 @@ async function explain(
   return json(r.status, r.body);
 }
 
+async function assistant(
+  request: Request,
+  env: WorkerEnv,
+  options: WorkerOptions,
+): Promise<Response> {
+  const g = await guarded(request, env, ASSISTANT_BODY_LIMIT, (body) => {
+    const w = peekAssistantWorkflow(body);
+    return w ? ASSISTANT_WORKFLOW_WEIGHT[w] : 1;
+  });
+  if (!g.ok) return g.response;
+  const started = Date.now();
+  const r = await handleAssistantRequest(g.body, {
+    config: llmConfig(env, options),
+    signal: request.signal,
+    library: options.library,
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+  });
+  // one log line: outcome and timing only (never the input, the reply or credentials)
+  const tries = (r.body.attempts ?? []).map((a) => `${a.provider} ${a.outcome} ${a.ms} ms`);
+  options.log?.(
+    `[assistant] ${r.status} ${r.body.ok ? `${r.body.workflow} ${r.body.provider} ${r.body.model} prompt ${r.body.meta.promptVersion} dropped ${r.body.dropped}` : r.body.code} ${Date.now() - started} ms${tries.length ? ` (${tries.join("; ")})` : ""}`,
+  );
+  return json(r.status, r.body);
+}
+
 export function createWorker(options: WorkerOptions): {
   fetch(request: Request, env: WorkerEnv): Promise<Response>;
 } {
@@ -221,12 +273,14 @@ export function createWorker(options: WorkerOptions): {
     async fetch(request, env) {
       const { pathname } = new URL(request.url);
       if (pathname !== "/api" && !pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
-      if (pathname !== API_PATH && pathname !== EXPLAIN_PATH)
+      if (pathname !== API_PATH && pathname !== EXPLAIN_PATH && pathname !== ASSISTANT_PATH)
         return refuse(404, "http.not_found", "Not found.");
       try {
         return pathname === EXPLAIN_PATH
           ? await explain(request, env, options)
-          : await instructions(request, env, options);
+          : pathname === ASSISTANT_PATH
+            ? await assistant(request, env, options)
+            : await instructions(request, env, options);
       } catch {
         return refuse(500, "llm.internal", "The conversion failed unexpectedly.");
       }

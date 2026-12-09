@@ -8,9 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@archflow/canonical-model": "0.1.0"
-  },
-  "devDependencies": {
+    "@archflow/canonical-model": "0.1.0",
     "@archflow/diagram-importers": "0.1.0"
   }
 }

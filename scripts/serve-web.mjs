@@ -9,19 +9,24 @@
 // provider configured in ArchFlow's own `.env.local`). The provider call and its key stay in this
 // process. In production the same handler runs in the Cloudflare Worker (apps/worker).
 // `POST /api/explain` ("Explain with AI") uses the same checks, usage limits and provider
-// configuration, with its own 24 KB body cap.
+// configuration, with its own 24 KB body cap. `POST /api/assistant` (architecture assistant) does
+// the same with a 48 KB cap; its `alternatives` workflow counts as three usage units.
 import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 import {
+  ASSISTANT_BODY_LIMIT,
+  ASSISTANT_WORKFLOW_WEIGHT,
   EXPLAIN_BODY_LIMIT,
   PROMPT_LIMITS,
   createProviderStats,
   defaultPromptLibrary,
+  handleAssistantRequest,
   handleExplainRequest,
   handleInstructionsRequest,
+  peekAssistantWorkflow,
   readLlmConfig,
 } from "../packages/llm-instructions/src/index.ts";
 
@@ -98,7 +103,12 @@ function apiHandler(port, llm) {
   const err = (code, message) => ({ ok: false, code, message });
   return (req, res, rules, pathname) => {
     const explain = pathname === "/api/explain";
-    const maxBody = explain ? EXPLAIN_BODY_LIMIT : PROMPT_LIMITS.maxBodyBytes;
+    const assistant = pathname === "/api/assistant";
+    const maxBody = assistant
+      ? ASSISTANT_BODY_LIMIT
+      : explain
+        ? EXPLAIN_BODY_LIMIT
+        : PROMPT_LIMITS.maxBodyBytes;
     // only this page may call it: same host (no DNS rebinding), same origin, JSON (forces a
     // CORS preflight from any other site, which is never answered)
     const host = req.headers.host ?? "";
@@ -157,6 +167,11 @@ function apiHandler(port, llm) {
       if (tooBig) return send(res, 413, err("input.too_long", "Request too large."), rules);
       busy = true;
       recent.push(Date.now());
+      if (assistant) {
+        // an expensive workflow uses several units of the same budget
+        const w = peekAssistantWorkflow(Buffer.concat(chunks).toString("utf8"));
+        for (let i = 1; i < (w ? ASSISTANT_WORKFLOW_WEIGHT[w] : 1); i++) recent.push(Date.now());
+      }
       const ctrl = new AbortController();
       const onClose = () => {
         if (!res.writableEnded) ctrl.abort();
@@ -171,6 +186,17 @@ function apiHandler(port, llm) {
           ...(llm.fetch ? { fetch: llm.fetch } : {}),
         };
         const raw = Buffer.concat(chunks).toString("utf8");
+        if (assistant) {
+          const r = await handleAssistantRequest(raw, deps);
+          const tries = (r.body.attempts ?? [])
+            .map((a) => `${a.provider} ${a.outcome} ${a.ms} ms`)
+            .join("; ");
+          if (!llm.quiet)
+            console.log(
+              `[assistant] ${r.status} ${r.body.ok ? `${r.body.workflow} ${r.body.provider} ${r.body.model} prompt ${r.body.meta.promptVersion} dropped ${r.body.dropped}` : r.body.code} ${Date.now() - started} ms${tries ? ` (${tries})` : ""}`,
+            );
+          return send(res, r.status, r.body, rules, pathname);
+        }
         if (explain) {
           const r = await handleExplainRequest(raw, deps);
           const tries = (r.body.attempts ?? [])
@@ -217,7 +243,8 @@ export function startServer(port = 0, options = {}) {
     if (
       url.pathname === "/api/instructions" ||
       url.pathname === "/api/instructions/stats" ||
-      url.pathname === "/api/explain"
+      url.pathname === "/api/explain" ||
+      url.pathname === "/api/assistant"
     )
       return api(req, res, rules, url.pathname);
     let path;

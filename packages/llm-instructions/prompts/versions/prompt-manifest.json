@@ -1,5 +1,5 @@
 {
-  "promptVersion": "1.5.0",
+  "promptVersion": "1.6.0",
   "outputSchema": "archflow.instructions/2",
   "generation": {
     "temperature": 0,
@@ -65,6 +65,12 @@
     }
   },
   "history": [
+    {
+      "promptVersion": "1.6.0",
+      "date": "2026-12-09",
+      "outputSchema": "archflow.instructions/2",
+      "notes": "Architecture assistant prompts (assistant/): core safety and grounding rules plus one guidance file per workflow (requirements, architecture, alternatives, decisions, review, change, chat)."
+    },
     {
       "promptVersion": "1.5.0",
       "date": "2026-12-08",
@@ -163,6 +169,68 @@
       "explain/system-prompt.md": {
         "version": "1.0.0",
         "sha256": "ebb09fa6e8bf061d29c0fa723cb0dfdc096fdb30b10690bed5afad387fef53e5"
+      }
+    }
+  },
+  "assistant": {
+    "outputSchemas": {
+      "requirements": "archflow.requirements/1",
+      "architecture": "archflow.architecture/1",
+      "alternatives": "archflow.alternatives/1",
+      "decisions": "archflow.adr/1",
+      "review": "archflow.review/1",
+      "change": "archflow.change/1",
+      "chat": "archflow.chat/1"
+    },
+    "generation": {
+      "temperature": 0.2,
+      "maxOutputTokens": 4000
+    },
+    "core": [
+      "assistant/system-prompt.md",
+      "assistant/safety-rules.md",
+      "assistant/grounding-rules.md"
+    ],
+    "files": {
+      "assistant/grounding-rules.md": {
+        "version": "1.0.0",
+        "sha256": "ab67957335db1108cdcdb4ef52a32fc50be501708265b0ffc80fa9024b36fb38"
+      },
+      "assistant/safety-rules.md": {
+        "version": "1.0.0",
+        "sha256": "e06cf94e4d701424effb9d897dc23916a4fde12fdb77eb512107ec7f6d247438"
+      },
+      "assistant/system-prompt.md": {
+        "version": "1.0.0",
+        "sha256": "f6d9e42b0830d8004f19d1d968cfc56d7fd6e7128b22eb8c19c9b1b4a6d8e32f"
+      },
+      "assistant/workflow-alternatives.md": {
+        "version": "1.0.0",
+        "sha256": "75661baa2873ed951c5da565ce893220abfde37c6596de366c8716f9c96ed18b"
+      },
+      "assistant/workflow-architecture.md": {
+        "version": "1.0.0",
+        "sha256": "3f0c29464b12281763bc8d95e9901c8c51ab58f41b2b359f7c6a63743ff6ef8c"
+      },
+      "assistant/workflow-change.md": {
+        "version": "1.0.0",
+        "sha256": "f26908542cae6a59874b48b84dffd9e9cbb39bbdbecea1a7f94dfe55438f3d7c"
+      },
+      "assistant/workflow-chat.md": {
+        "version": "1.0.0",
+        "sha256": "c0ab1110ff8cf8dd490bfb8d365986c1e01b09790e1df5ebdc80db40004a3fd6"
+      },
+      "assistant/workflow-decisions.md": {
+        "version": "1.0.0",
+        "sha256": "1873743ae25a34fc0fe48c3dfbf215fda92fb848e05a9a652be4fc102b1ae8b1"
+      },
+      "assistant/workflow-requirements.md": {
+        "version": "1.0.0",
+        "sha256": "4b99d45ebda9e28ab55db34286995d58023db103a35fc35ff837eb7df80b0594"
+      },
+      "assistant/workflow-review.md": {
+        "version": "1.0.0",
+        "sha256": "b824ce68f72f7cdfd726364b8ff50e27f2da5f03e006431c3db62799e15ef455"
       }
     }
   }

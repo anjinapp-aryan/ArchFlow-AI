@@ -8,3 +8,12 @@ export {
   type ValidateOptions,
 } from "./validate.ts";
 export { changeFocus, compareArchitectures } from "./compare.ts";
+export * from "./assistant/contracts.ts";
+export * from "./assistant/requirements.ts";
+export * from "./assistant/generate.ts";
+export * from "./assistant/alternatives.ts";
+export * from "./assistant/adr.ts";
+export * from "./assistant/fingerprint.ts";
+export * from "./assistant/change.ts";
+export * from "./assistant/review.ts";
+export * from "./assistant/context.ts";

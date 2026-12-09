@@ -38,6 +38,8 @@ import { needsReplaceConfirmation, progressText, requestInstructions } from "./a
 import { SAMPLES, type Sample } from "./samples.ts";
 import { AnalyzeUi, type AnalyzeHost } from "./analyze-ui.ts";
 import { KIND_NAME, importSummary, summaryParts } from "./analyze-model.ts";
+import { AssistantUi, type AssistantHost } from "./assistant-ui.ts";
+import { History } from "./assistant-state.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -166,6 +168,7 @@ let exporting: AbortController | undefined;
 let lastVideoUrl: string | undefined;
 let story: StoryEditor | undefined;
 let analyze: AnalyzeUi | undefined;
+let assistant: AssistantUi | undefined;
 /** Name of the opened file (or example), recorded as `provenance.file` by infrastructure imports. */
 let sourceName: string | undefined;
 /** The source the current animation was made from, and the layout fixes applied to it. */
@@ -224,7 +227,15 @@ function setKind(k: SourceKind): void {
   ui.hint.textContent = HINTS[k];
 }
 
-const SIDE_TABS = ["diagram", "scenario", "story", "simulate", "analyze", "diagnostics"] as const;
+const SIDE_TABS = [
+  "diagram",
+  "scenario",
+  "story",
+  "simulate",
+  "analyze",
+  "assistant",
+  "diagnostics",
+] as const;
 type SideTab = (typeof SIDE_TABS)[number];
 function selectSideTab(name: SideTab, focus = false): void {
   for (const t of SIDE_TABS) {
@@ -530,6 +541,7 @@ async function run(options: UserScenarioOptions | undefined, keepControls: boole
     simulate?.diagramChanged();
     showImportSummary(r);
     analyze?.documentChanged(); // runs after this frame is painted
+    assistant?.documentChanged();
     player.loop = ui.loop.checked;
     player.speed = Number(ui.speed.value);
     // with "reduce motion" the animation waits for the play button instead of starting itself
@@ -711,6 +723,7 @@ function reload(next: Prepared): boolean {
   story!.updateDocument(next.document);
   player.setStory(story!.shown);
   if (!edited) analyze?.documentChanged();
+  assistant?.documentChanged();
   player.seek(at);
   if (playing) player.play();
   refreshTimeline();
@@ -815,6 +828,118 @@ const analyzeHost: AnalyzeHost = {
   open() {
     setSidebar(true);
     selectSideTab("analyze");
+  },
+};
+
+// --- assistant (Phase 5) --------------------------------------------------------------------
+
+/** What the editor held before an assistant-applied or generated document replaced it. */
+interface DocSnapshot {
+  kind: SourceKind;
+  text: string;
+  name: string | undefined;
+  example: string;
+}
+/** The single undo stack for documents the assistant applied or generated. */
+const docHistory = new History<DocSnapshot>(20);
+/** Source text the assistant last wrote; undo only restores while the editor still shows it. */
+let assistantSource = "";
+
+/**
+ * The JSON source for `doc`: the editor's source for a canonical document is the JSON format.
+ * The scenario is left out (it is generated again from the new diagram); the story is kept
+ * only while it is still valid for the diagram.
+ */
+function sourceJson(doc: CanonicalDocument): string {
+  const plain: CanonicalDocument = { ...doc };
+  delete plain.scenario;
+  delete plain.story;
+  delete plain.presentation;
+  const told = story?.value;
+  if (told) {
+    const withStory = { ...plain, story: told };
+    const v = validateCanonical(withStory);
+    if (!v.errors.some((e) => e.code.startsWith("story.") || e.path.startsWith("/story")))
+      plain.story = told;
+  }
+  return JSON.stringify(plain, null, 2) + "\n";
+}
+
+function assistantBlocked(): string | undefined {
+  if (!player) return "The animation engine is not running.";
+  if (exporting) return "A video is being exported. Wait for it to finish, or cancel it first.";
+  if (edited || story?.isSuspended)
+    return "A simulation is shown. Go back to editing first, then try again.";
+  return undefined;
+}
+
+function restoreSnapshot(s: DocSnapshot): void {
+  setKind(s.kind);
+  ui.source.value = s.text;
+  ui.source.dispatchEvent(new Event("input"));
+  ui.examples.value = s.example;
+  sourceName = s.name;
+}
+
+const assistantHost: AssistantHost = {
+  document: () => (edited ?? current)?.document,
+  async replaceDocument(doc, label) {
+    const blocked = assistantBlocked();
+    if (blocked) return { ok: false, message: blocked };
+    const snap: DocSnapshot = {
+      kind,
+      text: ui.source.value,
+      name: sourceName,
+      example: ui.examples.value,
+    };
+    const before = current;
+    hideWelcome();
+    restoreSnapshot({ kind: "json", text: sourceJson(doc), name: undefined, example: "" });
+    await run(undefined, false);
+    if (current === before) {
+      // the new diagram cannot be animated: put the old source back and say why
+      const why = ui.validity.textContent?.trim() || "see Diagnostics";
+      restoreSnapshot(snap);
+      await run(undefined, false);
+      return { ok: false, message: `The result cannot be animated (${why}).` };
+    }
+    docHistory.push(label, snap);
+    assistantSource = ui.source.value;
+    return { ok: true };
+  },
+  async undo() {
+    const last = docHistory.peek();
+    if (!last) return { ok: false, message: "Nothing to undo." };
+    const blocked = assistantBlocked();
+    if (blocked) return { ok: false, message: blocked };
+    if (ui.source.value !== assistantSource) {
+      docHistory.clear();
+      return {
+        ok: false,
+        message:
+          "The source was edited or replaced after the last assistant change, so it can no longer be undone here.",
+      };
+    }
+    const before = current;
+    restoreSnapshot(last.value);
+    await run(undefined, false);
+    if (current === before)
+      return { ok: false, message: "The previous diagram could not be restored." };
+    docHistory.pop();
+    return { ok: true, label: last.label };
+  },
+  undoLabel: () => docHistory.peek()?.label,
+  highlight: (n, e, t) => analyzeHost.highlight(n, e, t),
+  clearHighlight: () => clearFocus(),
+  applyStory: (s) => analyzeHost.applyStory(s),
+  openTab: (t) => selectSideTab(t, true),
+  openAnalyze(section) {
+    analyzeHost.open();
+    analyze?.select(section, true);
+  },
+  download(name, text, type) {
+    const url = download(new Blob([text], { type }), name);
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
   },
 };
 
@@ -1861,6 +1986,14 @@ function wire(): void {
   });
 
   document.addEventListener("keydown", onKey);
+  // Ctrl+Z outside text fields undoes the last assistant-applied or generated document
+  document.addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
+    if ((e.target as HTMLElement).closest("textarea, input, select, [contenteditable]")) return;
+    if (document.querySelector("dialog[open]") || !docHistory.size) return;
+    e.preventDefault();
+    void assistant?.undoLast();
+  });
 }
 
 function onKey(e: KeyboardEvent): void {
@@ -1964,6 +2097,7 @@ async function main(): Promise<void> {
   story = new StoryEditor({ show: showStory });
   simulate = new SimulateUi(simulateHost);
   analyze = new AnalyzeUi(analyzeHost);
+  assistant = new AssistantUi(assistantHost);
   try {
     player = await Player.create(ui.canvas);
     player.onChange = () => {

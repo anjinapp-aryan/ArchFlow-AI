@@ -246,6 +246,15 @@
           </button>
           <button
             role="tab"
+            id="side-tab-assistant"
+            aria-controls="pane-assistant"
+            aria-selected="false"
+            tabindex="-1"
+          >
+            Assistant
+          </button>
+          <button
+            role="tab"
             id="side-tab-diagnostics"
             aria-controls="pane-diagnostics"
             aria-selected="false"
@@ -865,6 +874,87 @@
             <p class="ai-status" id="an-explain-status" role="status" aria-live="polite"></p>
             <div id="an-explanation" class="an-explanation"></div>
           </div>
+        </section>
+        <section
+          id="pane-assistant"
+          class="pane"
+          role="tabpanel"
+          aria-labelledby="side-tab-assistant"
+          hidden
+        >
+          <p class="muted small">
+            Turn requirements into an architecture, compare options, record decisions, review it and
+            change it in plain words. The AI only proposes; nothing changes in your diagram until
+            you approve it, and Undo always restores the previous diagram. Steps marked “calls the
+            AI” send text to this site's own server only.
+          </p>
+          <div class="pane-actions as-bar">
+            <button type="button" id="as-undo" disabled>Undo</button>
+            <button
+              type="button"
+              id="as-save"
+              disabled
+              title="Download requirements, architecture, decisions and review as JSON"
+            >
+              Save assistant data
+            </button>
+            <button type="button" id="as-cancel" hidden>Cancel request</button>
+          </div>
+          <div
+            class="sub-tabs as-stages"
+            id="as-tabs"
+            role="tablist"
+            aria-label="Assistant stages"
+          ></div>
+          <p class="ai-status" id="as-status" role="status" aria-live="polite"></p>
+          <div
+            id="as-panel-requirements"
+            class="an-panel as-panel"
+            role="tabpanel"
+            aria-labelledby="as-tab-requirements"
+          ></div>
+          <div
+            id="as-panel-architecture"
+            class="an-panel as-panel"
+            role="tabpanel"
+            aria-labelledby="as-tab-architecture"
+            hidden
+          ></div>
+          <div
+            id="as-panel-alternatives"
+            class="an-panel as-panel"
+            role="tabpanel"
+            aria-labelledby="as-tab-alternatives"
+            hidden
+          ></div>
+          <div
+            id="as-panel-decisions"
+            class="an-panel as-panel"
+            role="tabpanel"
+            aria-labelledby="as-tab-decisions"
+            hidden
+          ></div>
+          <div
+            id="as-panel-review"
+            class="an-panel as-panel"
+            role="tabpanel"
+            aria-labelledby="as-tab-review"
+            hidden
+          ></div>
+          <div
+            id="as-panel-changes"
+            class="an-panel as-panel"
+            role="tabpanel"
+            aria-labelledby="as-tab-changes"
+            hidden
+          ></div>
+          <div
+            id="as-panel-chat"
+            class="an-panel as-panel"
+            role="tabpanel"
+            aria-labelledby="as-tab-chat"
+            hidden
+          ></div>
         </section>
         <section
           id="pane-diagnostics"

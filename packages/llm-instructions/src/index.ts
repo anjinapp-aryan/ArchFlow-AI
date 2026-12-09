@@ -7,3 +7,5 @@ export * from "./handler.ts";
 export * from "./stats.ts";
 export * from "./explain.ts";
 export * from "./explain-handler.ts";
+export * from "./assistant.ts";
+export * from "./assistant-handler.ts";

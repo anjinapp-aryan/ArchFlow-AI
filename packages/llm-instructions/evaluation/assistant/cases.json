@@ -1,0 +1,79 @@
+{
+  "description": "Offline evaluation of the architecture assistant. Each case pairs a request with recorded replies: `good` replies must pass every deterministic check, `bad` replies must each be flagged for the named check. Nothing here calls a provider; live runs are a separate manual step.",
+  "version": 1,
+  "cases": [
+    {
+      "id": "requirements-explicit-vs-inferred",
+      "workflow": "requirements",
+      "checks": [
+        "schema",
+        "grounded_ids",
+        "no_markup",
+        "no_invented_numbers",
+        "explicit_has_source"
+      ]
+    },
+    {
+      "id": "architecture-small-team",
+      "workflow": "architecture",
+      "checks": [
+        "schema",
+        "grounded_ids",
+        "no_markup",
+        "no_invented_numbers",
+        "style_rationale",
+        "no_default_microservices"
+      ]
+    },
+    {
+      "id": "alternatives-differ",
+      "workflow": "alternatives",
+      "checks": [
+        "schema",
+        "grounded_ids",
+        "no_markup",
+        "no_invented_numbers",
+        "alternatives_differ",
+        "recommendation_known"
+      ]
+    },
+    {
+      "id": "decisions-honest",
+      "workflow": "decisions",
+      "checks": [
+        "schema",
+        "grounded_ids",
+        "no_markup",
+        "no_invented_numbers",
+        "adr_has_alternative_and_downside"
+      ]
+    },
+    {
+      "id": "review-cites-diagram",
+      "workflow": "review",
+      "checks": [
+        "schema",
+        "grounded_ids",
+        "no_markup",
+        "no_invented_numbers",
+        "observation_cites_diagram"
+      ]
+    },
+    {
+      "id": "change-known-ids",
+      "workflow": "change",
+      "checks": ["schema", "grounded_ids", "no_markup", "change_ids_known"]
+    },
+    {
+      "id": "chat-not-applied",
+      "workflow": "chat",
+      "checks": [
+        "schema",
+        "grounded_ids",
+        "no_markup",
+        "no_invented_numbers",
+        "change_not_applied_note"
+      ]
+    }
+  ]
+}
