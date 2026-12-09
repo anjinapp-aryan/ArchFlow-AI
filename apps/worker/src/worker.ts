@@ -1,5 +1,7 @@
 import {
+  EXPLAIN_BODY_LIMIT,
   PROMPT_LIMITS,
+  handleExplainRequest,
   handleInstructionsRequest,
   readLlmConfig,
   type ConfigResult,
@@ -24,6 +26,10 @@ import {
  *      refuses to run without them (fails closed)
  *   4. a 4 KB body cap enforced while reading, then the package's own 3-300 character rule
  * Provider keys are Worker secrets; responses carry an allow-listed body only.
+ *
+ * `POST /api/explain` ("Explain with AI", `handleExplainRequest`) passes the same checks and
+ * shares the same rate-limit bindings; only its body cap is larger (24 KB, `EXPLAIN_BODY_LIMIT`)
+ * because it carries a bounded architecture summary instead of one line.
  */
 
 /** Cloudflare Workers Rate Limiting binding (the part used here). */
@@ -54,6 +60,7 @@ export interface WorkerOptions {
 }
 
 export const API_PATH = "/api/instructions";
+export const EXPLAIN_PATH = "/api/explain";
 
 const NOT_CONFIGURED =
   "AI conversion is not configured on this site yet. You can still write the instructions by hand.";
@@ -106,55 +113,73 @@ async function readCapped(request: Request, max: number): Promise<string | undef
   return new TextDecoder().decode(all);
 }
 
+/** Checks 1-4 shared by every API endpoint; the body (or a refusal) for the handler. */
+async function guarded(
+  request: Request,
+  env: WorkerEnv,
+  maxBodyBytes: number,
+): Promise<{ ok: true; body: string } | { ok: false; response: Response }> {
+  const no = (response: Response) => ({ ok: false, response }) as const;
+  if (request.method !== "POST")
+    return no(refuse(405, "http.method", "Use POST.", { Allow: "POST" }));
+
+  // 1. the site itself only
+  const allowed = env.ARCHFLOW_ALLOWED_ORIGIN?.trim();
+  if (!allowed) return no(refuse(503, "llm.not_configured", NOT_CONFIGURED));
+  const url = new URL(request.url);
+  if (url.origin !== allowed) return no(refuse(403, "http.host", "Forbidden host."));
+  if (request.headers.get("Origin") !== allowed)
+    return no(refuse(403, "http.origin", "Cross-origin requests are refused."));
+  const site = request.headers.get("Sec-Fetch-Site");
+  if (site !== null && site !== "same-origin")
+    return no(refuse(403, "http.origin", "Cross-origin requests are refused."));
+
+  // 2. JSON only, and a declared size within the cap
+  if (!/^application\/json\s*(;|$)/i.test(request.headers.get("Content-Type") ?? ""))
+    return no(refuse(415, "http.type", "Send application/json."));
+  const declared = Number(request.headers.get("Content-Length") ?? "0");
+  if (declared > maxBodyBytes) return no(refuse(413, "input.too_long", "Request too large."));
+
+  // 3. rate limits (fail closed: no limiter, no provider calls)
+  if (!env.AI_IP_LIMIT || !env.AI_GLOBAL_LIMIT)
+    return no(refuse(503, "llm.not_configured", NOT_CONFIGURED));
+  const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+  if (!(await env.AI_IP_LIMIT.limit({ key: `ip:${ip}` })).success)
+    return no(
+      refuse(429, "llm.rate_limited", "Too many conversions; wait a minute and try again.", {
+        "Retry-After": "60",
+      }),
+    );
+  if (!(await env.AI_GLOBAL_LIMIT.limit({ key: "site" })).success)
+    return no(
+      refuse(429, "llm.busy", "The AI service is busy; try again in a minute.", {
+        "Retry-After": "60",
+      }),
+    );
+
+  // 4. the body, capped while reading
+  const body = await readCapped(request, maxBodyBytes);
+  if (body === undefined) return no(refuse(413, "input.too_long", "Request too large."));
+  return { ok: true, body };
+}
+
+function llmConfig(env: WorkerEnv, options: WorkerOptions): ConfigResult {
+  const read = readLlmConfig(stringEnv(env));
+  // the package's message tells a developer how to fix .env.local; the public gets a plain one
+  if (!read.ok) options.log?.(`[llm] not configured: ${read.message}`);
+  return read.ok ? read : { ok: false, message: NOT_CONFIGURED };
+}
+
 async function instructions(
   request: Request,
   env: WorkerEnv,
   options: WorkerOptions,
 ): Promise<Response> {
-  if (request.method !== "POST") return refuse(405, "http.method", "Use POST.", { Allow: "POST" });
-
-  // 1. the site itself only
-  const allowed = env.ARCHFLOW_ALLOWED_ORIGIN?.trim();
-  if (!allowed) return refuse(503, "llm.not_configured", NOT_CONFIGURED);
-  const url = new URL(request.url);
-  if (url.origin !== allowed) return refuse(403, "http.host", "Forbidden host.");
-  if (request.headers.get("Origin") !== allowed)
-    return refuse(403, "http.origin", "Cross-origin requests are refused.");
-  const site = request.headers.get("Sec-Fetch-Site");
-  if (site !== null && site !== "same-origin")
-    return refuse(403, "http.origin", "Cross-origin requests are refused.");
-
-  // 2. JSON only, and a declared size within the cap
-  if (!/^application\/json\s*(;|$)/i.test(request.headers.get("Content-Type") ?? ""))
-    return refuse(415, "http.type", "Send application/json.");
-  const declared = Number(request.headers.get("Content-Length") ?? "0");
-  if (declared > PROMPT_LIMITS.maxBodyBytes)
-    return refuse(413, "input.too_long", "Request too large.");
-
-  // 3. rate limits (fail closed: no limiter, no provider calls)
-  if (!env.AI_IP_LIMIT || !env.AI_GLOBAL_LIMIT)
-    return refuse(503, "llm.not_configured", NOT_CONFIGURED);
-  const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
-  if (!(await env.AI_IP_LIMIT.limit({ key: `ip:${ip}` })).success)
-    return refuse(429, "llm.rate_limited", "Too many conversions; wait a minute and try again.", {
-      "Retry-After": "60",
-    });
-  if (!(await env.AI_GLOBAL_LIMIT.limit({ key: "site" })).success)
-    return refuse(429, "llm.busy", "The AI service is busy; try again in a minute.", {
-      "Retry-After": "60",
-    });
-
-  // 4. the body, capped while reading
-  const body = await readCapped(request, PROMPT_LIMITS.maxBodyBytes);
-  if (body === undefined) return refuse(413, "input.too_long", "Request too large.");
-
-  const read = readLlmConfig(stringEnv(env));
-  // the package's message tells a developer how to fix .env.local; the public gets a plain one
-  if (!read.ok) options.log?.(`[llm] not configured: ${read.message}`);
-  const config: ConfigResult = read.ok ? read : { ok: false, message: NOT_CONFIGURED };
+  const g = await guarded(request, env, PROMPT_LIMITS.maxBodyBytes);
+  if (!g.ok) return g.response;
   const started = Date.now();
-  const r = await handleInstructionsRequest(body, {
-    config,
+  const r = await handleInstructionsRequest(g.body, {
+    config: llmConfig(env, options),
     signal: request.signal,
     library: options.library,
     ...(options.fetch ? { fetch: options.fetch } : {}),
@@ -167,6 +192,28 @@ async function instructions(
   return json(r.status, r.body);
 }
 
+async function explain(
+  request: Request,
+  env: WorkerEnv,
+  options: WorkerOptions,
+): Promise<Response> {
+  const g = await guarded(request, env, EXPLAIN_BODY_LIMIT);
+  if (!g.ok) return g.response;
+  const started = Date.now();
+  const r = await handleExplainRequest(g.body, {
+    config: llmConfig(env, options),
+    signal: request.signal,
+    library: options.library,
+    ...(options.fetch ? { fetch: options.fetch } : {}),
+  });
+  // one log line: outcome and timing only (never the context, the reply or credentials)
+  const tries = (r.body.attempts ?? []).map((a) => `${a.provider} ${a.outcome} ${a.ms} ms`);
+  options.log?.(
+    `[explain] ${r.status} ${r.body.ok ? `${r.body.provider} ${r.body.model} prompt ${r.body.meta.promptVersion} ${r.body.meta.mode} dropped ${r.body.dropped}` : r.body.code} ${Date.now() - started} ms${tries.length ? ` (${tries.join("; ")})` : ""}`,
+  );
+  return json(r.status, r.body);
+}
+
 export function createWorker(options: WorkerOptions): {
   fetch(request: Request, env: WorkerEnv): Promise<Response>;
 } {
@@ -174,9 +221,12 @@ export function createWorker(options: WorkerOptions): {
     async fetch(request, env) {
       const { pathname } = new URL(request.url);
       if (pathname !== "/api" && !pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
-      if (pathname !== API_PATH) return refuse(404, "http.not_found", "Not found.");
+      if (pathname !== API_PATH && pathname !== EXPLAIN_PATH)
+        return refuse(404, "http.not_found", "Not found.");
       try {
-        return await instructions(request, env, options);
+        return pathname === EXPLAIN_PATH
+          ? await explain(request, env, options)
+          : await instructions(request, env, options);
       } catch {
         return refuse(500, "llm.internal", "The conversion failed unexpectedly.");
       }

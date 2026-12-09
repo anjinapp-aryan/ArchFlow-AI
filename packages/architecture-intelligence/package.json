@@ -1,0 +1,16 @@
+{
+  "name": "@archflow/architecture-intelligence",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@archflow/canonical-model": "0.1.0"
+  },
+  "devDependencies": {
+    "@archflow/diagram-importers": "0.1.0"
+  }
+}

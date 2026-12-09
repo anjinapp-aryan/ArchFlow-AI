@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
@@ -19,6 +19,29 @@ const corpus = readdirSync(dir)
 let browser: Browser;
 let page: Page;
 let bundle = "";
+/**
+ * Phase 4 infrastructure importers: gzip bytes they add to the importer bundle (the whole
+ * package minus the diagram importers). Approved by the owner on 2026-12-09 as a separate budget
+ * from the diagram importers' 64,000. Measured 62,489 on 2026-12-09 (about 30 KB of it is the
+ * `yaml` parser).
+ */
+const INFRA_BUDGET = 64_000;
+/** Gzip size of each importer family bundled on its own (same esbuild settings). */
+const familySize: Record<string, number> = {};
+const infraDir = resolve(repoRoot, "fixtures", "infra");
+const infraCorpus = readdirSync(infraDir).flatMap((sub) =>
+  readdirSync(resolve(infraDir, sub), { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => resolve(e.parentPath, e.name))
+    .sort()
+    .map((path) => ({
+      f: path
+        .slice(infraDir.length + 1)
+        .split(sep)
+        .join("/"),
+      text: readFileSync(path, "utf8"),
+    })),
+);
 
 beforeAll(async () => {
   const r = await build({
@@ -33,6 +56,26 @@ beforeAll(async () => {
     logLevel: "silent",
   });
   bundle = r.outputFiles[0]!.text;
+  for (const [family, entry] of [
+    ["diagrams", "packages/diagram-importers/src/diagrams.ts"],
+    ["all", "packages/diagram-importers/src/index.ts"],
+  ] as const) {
+    const b = await build({
+      entryPoints: [resolve(repoRoot, entry)],
+      bundle: true,
+      format: "iife",
+      globalName: "X",
+      target: "es2022",
+      minify: true,
+      write: false,
+      legalComments: "none",
+      logLevel: "silent",
+    });
+    familySize[family] = gzipSync(b.outputFiles[0]!.text).length;
+  }
+  // what the infrastructure importers add on top of the diagram importers (shared code such as
+  // the canonical validator and the dagre layout is counted once, in "diagrams")
+  familySize["infra"] = familySize["all"]! - familySize["diagrams"]!;
   browser = (await launch()).browser;
   page = await browser.newPage();
   await page.setContent("<!doctype html><meta charset=utf-8><title>importers</title>");
@@ -44,11 +87,39 @@ afterAll(async () => {
 
 describe("importers in a real browser", () => {
   it("the browser bundle is small and has no eval/new Function", () => {
-    const gz = gzipSync(bundle).length;
-    // budget raised from 60,000 for draw.io connection points (A1), approved 2026-11-30
-    expect(gz).toBeLessThan(64_000);
+    // The diagram importers (draw.io, Mermaid, PlantUML) keep their budget: raised from 60,000
+    // for draw.io connection points (A1), approved 2026-11-30. Until Phase 4 this budget applied
+    // to the whole package; it now applies to the same code, bundled from diagrams.ts.
+    expect(familySize["diagrams"]).toBeLessThan(64_000);
+    // Phase 4 infrastructure importers (Terraform, Kubernetes, Docker Compose, OpenAPI and the
+    // `yaml` parser, about 30 KB of it) have their own budget, approved by the owner on
+    // 2026-12-09 (docs/audits/PHASE4_FINAL_REPORT.md). Both budgets are enforced separately.
+    expect(familySize["infra"]).toBeLessThan(INFRA_BUDGET);
     expect(bundle).not.toMatch(/\beval\(|new Function\(/);
   });
+
+  it("the infrastructure importers produce byte-identical results in the browser and in Node", async () => {
+    expect(infraCorpus.length).toBeGreaterThanOrEqual(10);
+    for (const { f, text } of infraCorpus) {
+      const fmt = detectFormat(text, f);
+      if (!fmt) continue;
+      const node = JSON.stringify(await importDiagram(text, fmt, { fileName: f }));
+      const web = await page.evaluate(
+        async (src: string, format: string, fileName: string) => {
+          const g = globalThis as unknown as {
+            ArchFlowImporters: {
+              importDiagram(t: string, f: string, o: { fileName: string }): Promise<unknown>;
+            };
+          };
+          return JSON.stringify(await g.ArchFlowImporters.importDiagram(src, format, { fileName }));
+        },
+        text,
+        fmt,
+        f,
+      );
+      expect(web, f).toBe(node);
+    }
+  }, 120_000);
 
   it("produce byte-identical results to Node for every corpus file", async () => {
     for (const { f, text } of corpus) {

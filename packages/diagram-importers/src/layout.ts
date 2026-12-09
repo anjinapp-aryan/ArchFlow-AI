@@ -82,6 +82,8 @@ export interface LayoutResult {
 }
 
 export const NODE_H = 60;
+/** Canonical maximum node height (`NodeSchema.h`). */
+const MAX_NODE_H = 2000;
 /** Engine default edge label size (px); labels are laid out for exactly this size. */
 export const EDGE_LABEL_PX = 12;
 const LABEL_H = 18;
@@ -194,7 +196,9 @@ function attemptLayout(
       if (CENTER_PORT_KINDS.has(n.kind ?? "")) continue;
       const k = Math.max(outs.get(n.id) ?? 0, ins.get(n.id) ?? 0);
       const s = screen.get(n.id)!;
-      s.h = Math.max(NODE_H, 18 * k + 18);
+      // capped at the canonical node size limit (2000): a hub with more than ~110 connectors
+      // would otherwise make the importer emit an invalid document
+      s.h = Math.min(MAX_NODE_H, Math.max(NODE_H, 18 * k + 18));
     }
   }
   const lrSize = (id: string): { w: number; h: number } => {

@@ -63,6 +63,10 @@
     "sha256": "6a349742a6cb219d5a2fc8d0844f6d89a6efc62e20c664450d884fc7ff2d6015",
     "covers": "@dagrejs/graphlib 4.0.6 - dependency of dagre"
   },
+  "yaml-ISC.txt": {
+    "sha256": "5bba27375d93e9119f76c1015f7672cf9ad5f70952296e0842fb2243d6376869",
+    "covers": "yaml 2.9.1 (eemeli/yaml) - safe YAML parsing in the Kubernetes, Docker Compose and OpenAPI importers"
+  },
   "drawio-Apache-2.0.txt": {
     "sha256": "43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1",
     "covers": "draw.io (jgraph/drawio 44dc33fb1ec64c9675b4346e667191a4e0de24de) - shape-library style names (icon-to-kind table) and the ported connection-point algorithm (drawio-anchors.ts); see THIRD_PARTY_NOTICES.md"

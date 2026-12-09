@@ -19,7 +19,7 @@ const parsed = (): CanonicalDocument => {
 describe("presentation and story (minor 4)", () => {
   it("a document without them stays without them", () => {
     const d = parsed();
-    expect(d.schemaMinor).toBe(4);
+    expect(d.schemaMinor).toBe(5);
     expect(Object.keys(d)).not.toContain("presentation");
     expect(Object.keys(d)).not.toContain("story");
   });

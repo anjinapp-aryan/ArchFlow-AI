@@ -25,15 +25,16 @@ The exact set of archive members linked into the WASM is recorded in `licenses/E
 
 Bundled into the web app (`apps/web`) by `@archflow/diagram-importers`, `@archflow/canonical-model`, `@archflow/scenario-synthesizer` and the export module (measured: 49,117 B gzip for importers + validator, esbuild minified). Full texts in [`licenses/`](licenses/), collected by `npm run licenses:collect`.
 
-| Component                                 | Version | Licence                                                        | Text                                                                                                    |
-| ----------------------------------------- | ------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| zod (`zod/mini`)                          | 4.6.7   | MIT                                                            | `licenses/zod-MIT.txt`                                                                                  |
-| saxes (XML parser, draw.io importer)      | 6.0.0   | ISC (includes the ISC notice of sax, from which it was forked) | `licenses/saxes-ISC.txt` (the npm package has no LICENSE file; see `scripts/license-sources/README.md`) |
-| xmlchars (dependency of saxes)            | 2.2.0   | MIT                                                            | `licenses/xmlchars-MIT.txt`                                                                             |
-| @dagrejs/dagre (Mermaid flowchart layout) | 3.1.3   | MIT                                                            | `licenses/dagre-MIT.txt`                                                                                |
-| @dagrejs/graphlib (dependency of dagre)   | 4.0.6   | MIT                                                            | `licenses/graphlib-MIT.txt`                                                                             |
-| webm-muxer (WebM export)                  | 5.1.4   | MIT                                                            | `licenses/webm-muxer-MIT.txt`                                                                           |
-| mp4-muxer (MP4 export)                    | 5.2.2   | MIT                                                            | `licenses/mp4-muxer-MIT.txt`                                                                            |
+| Component                                   | Version | Licence                                                        | Text                                                                                                    |
+| ------------------------------------------- | ------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| zod (`zod/mini`)                            | 4.6.7   | MIT                                                            | `licenses/zod-MIT.txt`                                                                                  |
+| saxes (XML parser, draw.io importer)        | 6.0.0   | ISC (includes the ISC notice of sax, from which it was forked) | `licenses/saxes-ISC.txt` (the npm package has no LICENSE file; see `scripts/license-sources/README.md`) |
+| xmlchars (dependency of saxes)              | 2.2.0   | MIT                                                            | `licenses/xmlchars-MIT.txt`                                                                             |
+| @dagrejs/dagre (Mermaid flowchart layout)   | 3.1.3   | MIT                                                            | `licenses/dagre-MIT.txt`                                                                                |
+| @dagrejs/graphlib (dependency of dagre)     | 4.0.6   | MIT                                                            | `licenses/graphlib-MIT.txt`                                                                             |
+| yaml (Kubernetes/Compose/OpenAPI importers) | 2.9.1   | ISC                                                            | `licenses/yaml-ISC.txt`                                                                                 |
+| webm-muxer (WebM export)                    | 5.1.4   | MIT                                                            | `licenses/webm-muxer-MIT.txt`                                                                           |
+| mp4-muxer (MP4 export)                      | 5.2.2   | MIT                                                            | `licenses/mp4-muxer-MIT.txt`                                                                            |
 
 ### Reference data and ported algorithms (no third-party package shipped)
 

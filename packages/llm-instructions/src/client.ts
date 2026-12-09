@@ -125,16 +125,19 @@ export function redact(text: string, config: LlmConfig): string {
   return out;
 }
 
-async function attempt(
+/**
+ * One provider attempt, shared by every LLM feature: one POST, a timeout, the outer signal, the
+ * HTTP status mapped to an outcome, then `check` turns the parsed model reply into a value or a
+ * short problem (reported as `bad_reply`).
+ */
+export async function attemptProvider<T>(
   route: ProviderRoute,
   prompt: ComposedPrompt,
+  check: (reply: unknown) => { ok: true; value: T } | { ok: false; problem: string },
   timeoutMs: number,
   fetchImpl: FetchLike,
   outer?: AbortSignal,
-): Promise<
-  | { ok: true; scenario: InstructionScenario }
-  | { ok: false; outcome: AttemptOutcome; detail?: string }
-> {
+): Promise<{ ok: true; value: T } | { ok: false; outcome: AttemptOutcome; detail?: string }> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(new Error("timeout")), timeoutMs);
   const onOuter = () => ctrl.abort(new Error("cancelled"));
@@ -163,10 +166,9 @@ async function attempt(
     }
     const content = replyContent(await res.json());
     if (content === undefined) return { ok: false, outcome: "bad_reply", detail: "no message" };
-    const v = validateScenario(parseModelReply(content));
-    if (!v.ok)
-      return { ok: false, outcome: "bad_reply", detail: v.problems.slice(0, 3).join("; ") };
-    return { ok: true, scenario: v.scenario };
+    const v = check(parseModelReply(content));
+    if (!v.ok) return { ok: false, outcome: "bad_reply", detail: v.problem };
+    return { ok: true, value: v.value };
   } catch {
     if (ctrl.signal.aborted && !outer?.aborted) return { ok: false, outcome: "timeout" };
     if (outer?.aborted) return { ok: false, outcome: "network_error", detail: "cancelled" };
@@ -175,6 +177,16 @@ async function attempt(
     clearTimeout(timer);
     outer?.removeEventListener("abort", onOuter);
   }
+}
+
+/** Scenario replies: the instruction scenario validator, first three problems as the detail. */
+function checkScenario(
+  reply: unknown,
+): { ok: true; value: InstructionScenario } | { ok: false; problem: string } {
+  const v = validateScenario(reply);
+  return v.ok
+    ? { ok: true, value: v.scenario }
+    : { ok: false, problem: v.problems.slice(0, 3).join("; ") };
 }
 
 /**
@@ -198,24 +210,31 @@ export async function convertToInstructions(
   for (const route of config.routes) {
     if (options.signal?.aborted) break;
     const t0 = now();
-    const r = await attempt(route, composed, config.timeoutMs, fetchImpl, options.signal);
+    const r = await attemptProvider(
+      route,
+      composed,
+      checkScenario,
+      config.timeoutMs,
+      fetchImpl,
+      options.signal,
+    );
     const ms = Math.max(0, Math.round(now() - t0));
     if (r.ok) {
       attempts.push({ provider: route.id, model: route.model, outcome: "ok", ms });
       return {
         ok: true,
-        scenario: r.scenario,
-        instructions: renderInstructions(r.scenario),
+        scenario: r.value,
+        instructions: renderInstructions(r.value),
         provider: route.id,
         model: route.model,
         attempts,
         meta: {
           ...composed.meta,
-          replySchema: r.scenario.schema,
+          replySchema: r.value.schema,
           provider: route.id,
           model: route.model,
           generatedAt: new Date(now()).toISOString(),
-          scenarioId: scenarioId(r.scenario),
+          scenarioId: scenarioId(r.value),
         },
       };
     }

@@ -9,6 +9,8 @@ import {
   callPairs,
   detectKind,
   eventTimes,
+  isInfraKind,
+  joinTerraformFiles,
   prepare,
   restyled,
   type RenderStyle,
@@ -34,6 +36,8 @@ import { validateCanonical, type CanonicalDocument, type Story } from "@archflow
 import { Player } from "./player.ts";
 import { needsReplaceConfirmation, progressText, requestInstructions } from "./ai.ts";
 import { SAMPLES, type Sample } from "./samples.ts";
+import { AnalyzeUi, type AnalyzeHost } from "./analyze-ui.ts";
+import { KIND_NAME, importSummary, summaryParts } from "./analyze-model.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -47,13 +51,12 @@ const HINTS: Record<SourceKind, string> = {
   drawio: "Paste draw.io XML or open a .drawio file (compressed files are fine).",
   plantuml: "Paste a PlantUML component/deployment or sequence diagram (@startuml … @enduml).",
   json: "An ArchFlow canonical document (archflow/canonical@1).",
-};
-const KIND_NAME: Record<SourceKind, string> = {
-  text: "Description",
-  mermaid: "Mermaid",
-  drawio: "draw.io",
-  plantuml: "PlantUML",
-  json: "ArchFlow JSON",
+  terraform:
+    "Paste Terraform (HCL or .tf.json) or open one or more .tf files at once. Resources, modules and references become components and relationships; secret values are never copied.",
+  kubernetes:
+    "Paste Kubernetes manifests (YAML, several documents separated by ---): Deployments, Services, Ingresses, ConfigMaps and more.",
+  compose: "Paste a Docker Compose file (services:, depends_on, networks, ports).",
+  openapi: "Paste an OpenAPI 3 (or Swagger 2) document in YAML or JSON.",
 };
 
 const ui = {
@@ -149,6 +152,10 @@ const ui = {
   aiPreview: $<HTMLPreElement>("ai-preview"),
   aiReplace: $<HTMLButtonElement>("ai-replace"),
   aiCancel: $<HTMLButtonElement>("ai-cancel"),
+  importSummary: $<HTMLDivElement>("import-summary"),
+  importHead: $<HTMLParagraphElement>("import-head"),
+  importFacts: $<HTMLUListElement>("import-facts"),
+  importAnalyze: $<HTMLButtonElement>("import-analyze"),
 };
 
 let kind: SourceKind = "text";
@@ -158,6 +165,9 @@ let player: Player | undefined;
 let exporting: AbortController | undefined;
 let lastVideoUrl: string | undefined;
 let story: StoryEditor | undefined;
+let analyze: AnalyzeUi | undefined;
+/** Name of the opened file (or example), recorded as `provenance.file` by infrastructure imports. */
+let sourceName: string | undefined;
 /** The source the current animation was made from, and the layout fixes applied to it. */
 let sourceKey = "";
 const layoutFixes = new Map<string, string[]>();
@@ -214,7 +224,7 @@ function setKind(k: SourceKind): void {
   ui.hint.textContent = HINTS[k];
 }
 
-const SIDE_TABS = ["diagram", "scenario", "story", "simulate", "diagnostics"] as const;
+const SIDE_TABS = ["diagram", "scenario", "story", "simulate", "analyze", "diagnostics"] as const;
 type SideTab = (typeof SIDE_TABS)[number];
 function selectSideTab(name: SideTab, focus = false): void {
   for (const t of SIDE_TABS) {
@@ -223,9 +233,20 @@ function selectSideTab(name: SideTab, focus = false): void {
     tab.setAttribute("aria-selected", String(on));
     tab.tabIndex = on ? 0 : -1;
     $(`pane-${t}`).hidden = !on;
+    if (on) revealTab(tab);
     if (on && focus) tab.focus();
   }
   if (document.body.classList.contains("side-collapsed")) setSidebar(true);
+}
+
+/** Six tabs may not fit a narrow sidebar: scroll the tab strip (only it) to show `tab`. */
+function revealTab(tab: HTMLElement): void {
+  const list = tab.parentElement;
+  if (!list || list.scrollWidth <= list.clientWidth) return;
+  const left = tab.offsetLeft - list.offsetLeft;
+  if (left < list.scrollLeft) list.scrollLeft = left;
+  else if (left + tab.offsetWidth > list.scrollLeft + list.clientWidth)
+    list.scrollLeft = left + tab.offsetWidth - list.clientWidth;
 }
 
 /** Arrow keys move between the tabs of a tablist (WAI-ARIA tabs pattern). */
@@ -447,13 +468,21 @@ async function run(options: UserScenarioOptions | undefined, keepControls: boole
   const busy = setTimeout(() => (ui.busy.hidden = false), 150);
   try {
     const key = `${kind}\u0000${ui.source.value}`;
-    let r = await prepare(kind, ui.source.value, options ?? {}, player.measureTitle, style());
+    const input = sourceName ? { fileName: sourceName } : {};
+    let r = await prepare(
+      kind,
+      ui.source.value,
+      options ?? {},
+      player.measureTitle,
+      style(),
+      input,
+    );
     // a new source may ask for its own look; re-animating the same source keeps the user's choice
     const look = r.ok && key !== sourceKey ? r.diagram.presentation : undefined;
     if (look) {
       ui.theme.value = look.theme ?? "default";
       ui.dim.checked = look.dimInactive ?? false;
-      r = await prepare(kind, ui.source.value, options ?? {}, player.measureTitle, style());
+      r = await prepare(kind, ui.source.value, options ?? {}, player.measureTitle, style(), input);
     }
     // the story and the look are edited here; the animated document carries neither
     const told = r.ok ? r.document.story : undefined;
@@ -466,6 +495,7 @@ async function run(options: UserScenarioOptions | undefined, keepControls: boole
     showIssues(r.issues, r.ok ? r.document : undefined);
     if (!r.ok) {
       ui.origin.textContent = "Fix the errors in Diagnostics, then animate again.";
+      showImportSummary(undefined);
       setStale(true);
       refreshQuality();
       return;
@@ -498,6 +528,8 @@ async function run(options: UserScenarioOptions | undefined, keepControls: boole
     updateExportInfo();
     refreshQuality(fixed.message);
     simulate?.diagramChanged();
+    showImportSummary(r);
+    analyze?.documentChanged(); // runs after this frame is painted
     player.loop = ui.loop.checked;
     player.speed = Number(ui.speed.value);
     // with "reduce motion" the animation waits for the play button instead of starting itself
@@ -508,6 +540,19 @@ async function run(options: UserScenarioOptions | undefined, keepControls: boole
     ui.animate.disabled = false;
     ui.apply.disabled = false;
   }
+}
+
+/** After an infrastructure import: what was imported, under the editor. */
+function showImportSummary(r: Prepared | undefined): void {
+  if (!r || !isInfraKind(kind)) {
+    ui.importSummary.hidden = true;
+    return;
+  }
+  const warnings = r.issues.filter((i) => i.level === "warning").length;
+  const s = importSummary(r.diagram, kind, warnings);
+  ui.importHead.textContent = `Imported from ${s.format}${sourceName ? ` (${sourceName})` : ""}`;
+  ui.importFacts.replaceChildren(...summaryParts(s).map((t) => el("li", undefined, t)));
+  ui.importSummary.hidden = false;
 }
 
 function showDocument(r: Prepared): void {
@@ -665,6 +710,7 @@ function reload(next: Prepared): boolean {
   player.setCameraDocument(next.document);
   story!.updateDocument(next.document);
   player.setStory(story!.shown);
+  if (!edited) analyze?.documentChanged();
   player.seek(at);
   if (playing) player.play();
   refreshTimeline();
@@ -672,6 +718,105 @@ function reload(next: Prepared): boolean {
   updateExportInfo();
   return true;
 }
+
+// --- files ----------------------------------------------------------------------------------
+
+const MAX_FILE = 4_000_000;
+type ReadSource =
+  { ok: true; kind: SourceKind; text: string; name: string } | { ok: false; issue: Issue };
+
+/**
+ * Read one file, or several Terraform files of one configuration (kept in the editor one after
+ * another, see `joinTerraformFiles`). 4 MB per file.
+ */
+async function readSources(files: File[]): Promise<ReadSource> {
+  const big = files.find((f) => f.size > MAX_FILE);
+  if (big)
+    return {
+      ok: false,
+      issue: {
+        level: "error",
+        code: "file.too_large",
+        message: `${big.name}: files above 4 MB are not accepted.`,
+      },
+    };
+  const read = await Promise.all(files.map(async (f) => ({ name: f.name, text: await f.text() })));
+  if (read.length > 1) {
+    const kinds = read.map((f) => detectKind(f.text, f.name));
+    if (kinds.some((k) => k !== "terraform"))
+      return {
+        ok: false,
+        issue: {
+          level: "error",
+          code: "file.several",
+          message:
+            "several files can be opened together only when they are all Terraform (.tf / .tf.json) files",
+        },
+      };
+    const names = read.map((f) => f.name).join(", ");
+    return { ok: true, kind: "terraform", text: joinTerraformFiles(read), name: names };
+  }
+  const f = read[0]!;
+  const k = detectKind(f.text, f.name);
+  if (k === "text" && /\.ya?ml$/i.test(f.name))
+    return {
+      ok: false,
+      issue: {
+        level: "error",
+        code: "file.unknown_yaml",
+        message: `${f.name} is not recognised as Kubernetes, Docker Compose or OpenAPI`,
+      },
+    };
+  return { ok: true, kind: k, text: f.text, name: f.name };
+}
+
+// --- analysis -------------------------------------------------------------------------------
+
+const analyzeHost: AnalyzeHost = {
+  document: () => (edited ?? current)?.document,
+  highlight(nodeIds, edgeIds, title) {
+    if (!player || !current) return false;
+    const doc = current.document;
+    const nodes = nodeIds.filter((id) => doc.diagram.nodes.some((n) => n.id === id));
+    const edges = edgeIds.filter((id) => doc.diagram.edges.some((e) => e.id === id));
+    if (!nodes.length && !edges.length) return false;
+    focusIssue({ nodes, edges }, doc, title);
+    return true;
+  },
+  clearHighlight: () => clearFocus(),
+  async prepareFiles(files) {
+    const src = await readSources(files);
+    if (!src.ok) return { ok: false, message: describeIssue(src.issue).body };
+    const r = await prepare(
+      src.kind,
+      src.text,
+      {},
+      player?.measureTitle,
+      {},
+      { fileName: src.name },
+    );
+    if (!r.ok) {
+      const e = r.issues.find((i) => i.level === "error") ?? r.issues[0];
+      return {
+        ok: false,
+        message: `${src.name} cannot be compared: ${e ? describeIssue(e).body : "it could not be read."}`,
+      };
+    }
+    return { ok: true, document: r.document, name: src.name };
+  },
+  applyStory(s) {
+    if (!player || !current || edited || story?.isSuspended || exportBlocks()) return false;
+    story!.setDocument(current.document, s);
+    setSidebar(true);
+    selectSideTab("story");
+    $<HTMLButtonElement>("story-play").click(); // Story Mode plays it from the start
+    return story!.value !== undefined;
+  },
+  open() {
+    setSidebar(true);
+    selectSideTab("analyze");
+  },
+};
 
 // --- simulation -----------------------------------------------------------------------------
 
@@ -687,6 +832,7 @@ const simulateHost: SimulateHost = {
     ui.source.value = text;
     ui.examples.value = "";
     setKind("text");
+    sourceName = undefined;
     hideWelcome();
     await run(undefined, false);
     player?.pause();
@@ -1367,6 +1513,7 @@ function loadSample(s: Sample): void {
   hideWelcome();
   ui.examples.value = s.id;
   setKind(s.kind);
+  sourceName = s.fileName;
   ui.source.value = s.text;
   ui.regenerate.checked = false;
   void run(s.options, false);
@@ -1453,25 +1600,30 @@ function wire(): void {
     void run(undefined, false);
   });
   ui.failPair.addEventListener("change", syncFailureFields);
-  const loadFile = async (f: File): Promise<void> => {
+  const loadFiles = async (files: File[]): Promise<void> => {
     hideWelcome();
-    if (f.size > 4_000_000) {
-      showIssues([
-        { level: "error", code: "file.too_large", message: "Files above 4 MB are not accepted." },
-      ]);
+    const src = await readSources(files);
+    if (!src.ok) {
+      showIssues([src.issue]);
+      selectSideTab("diagnostics");
       return;
     }
-    const text = await f.text();
-    ui.source.value = text;
+    ui.source.value = src.text;
+    ui.source.dispatchEvent(new Event("input"));
     ui.examples.value = "";
-    setKind(detectKind(text, f.name));
+    sourceName = src.name;
+    setKind(src.kind);
     selectSideTab("diagram");
     await run(undefined, false);
   };
   ui.file.addEventListener("change", () => {
-    const f = ui.file.files?.[0];
-    if (f) void loadFile(f);
+    const files = [...(ui.file.files ?? [])];
+    if (files.length) void loadFiles(files);
     ui.file.value = "";
+  });
+  ui.importAnalyze.addEventListener("click", () => {
+    analyzeHost.open();
+    analyze?.select("understand", true);
   });
   // a file can be dropped on the editor or anywhere on the canvas
   // (enter/leave fire for every child element: count them so the highlight does not flicker)
@@ -1493,14 +1645,15 @@ function wire(): void {
       e.preventDefault();
       dragDepth = 0;
       ui.drop.classList.remove("over");
-      const f = e.dataTransfer?.files[0];
-      if (f) void loadFile(f);
+      const files = [...(e.dataTransfer?.files ?? [])];
+      if (files.length) void loadFiles(files);
     });
   }
   ui.source.addEventListener("paste", () =>
     setTimeout(() => {
       const k = detectKind(ui.source.value);
       if (k !== "text") setKind(k);
+      sourceName = undefined; // pasted text has no file name
     }, 0),
   );
 
@@ -1810,6 +1963,7 @@ async function main(): Promise<void> {
   wire();
   story = new StoryEditor({ show: showStory });
   simulate = new SimulateUi(simulateHost);
+  analyze = new AnalyzeUi(analyzeHost);
   try {
     player = await Player.create(ui.canvas);
     player.onChange = () => {

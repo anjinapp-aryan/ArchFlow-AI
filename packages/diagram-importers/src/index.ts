@@ -1,54 +1,45 @@
-export * from "./common.ts";
-export { importDrawio, inflatePage, parseStyle, type DrawioOptions } from "./drawio.ts";
-export { parseXml, type XmlElement } from "./xml.ts";
-export {
-  IMPORT_INFERRED_KINDS,
-  inferImportedKind,
-  inferKind,
-  kindFromIcon,
-  parseKindName,
-  type ImportedKindInference,
-} from "./kinds.ts";
-export { importMermaid } from "./mermaid.ts";
-export { importPlantUml } from "./plantuml.ts";
-export { MESSAGE_MS, MESSAGE_GAP_MS } from "./mermaid-sequence.ts";
-export {
-  applyRoutes,
-  edgeLabelWidth,
-  layoutGraph,
-  nodeWidth,
-  type EdgeRoute,
-  type LayoutResult,
-  type RankDir,
-} from "./layout.ts";
-
-import { importDrawio } from "./drawio.ts";
-import { importMermaid } from "./mermaid.ts";
-import { importPlantUml } from "./plantuml.ts";
+// Single entry point of the importers. Diagram formats (draw.io, Mermaid, PlantUML) live in
+// diagrams.ts, infrastructure formats (Terraform, Kubernetes, Docker Compose, OpenAPI) in
+// infra/; two files so that each family's browser bundle size can be measured on its own.
 import type { ImportOptions, ImportResult } from "./common.ts";
+import { detectDiagramFormat, importDiagramFormat, type DiagramFormat } from "./diagrams.ts";
+import {
+  detectInfraFormat,
+  importCompose,
+  importKubernetes,
+  importOpenApi,
+  importTerraform,
+  type InfraFormat,
+} from "./infra/index.ts";
 
-export type SourceFormat = "drawio" | "mermaid" | "plantuml";
+export * from "./diagrams.ts";
+export * from "./infra/index.ts";
+
+export type SourceFormat = DiagramFormat | InfraFormat;
 
 /** Guess the format from a file name or, failing that, the content. */
 export function detectFormat(text: string, fileName?: string): SourceFormat | undefined {
   const ext = fileName?.toLowerCase().split(".").pop();
-  if (ext === "drawio" || ext === "xml" || ext === "dio" || ext === "svg") return "drawio";
-  if (ext === "mmd" || ext === "mermaid") return "mermaid";
-  if (ext === "puml" || ext === "plantuml" || ext === "pu" || ext === "iuml") return "plantuml";
-  const t = text.trimStart();
-  if (/^@startuml\b/i.test(t)) return "plantuml";
-  if (t.startsWith("<")) return "drawio";
-  if (/^(---|%%|flowchart|graph|sequenceDiagram)/.test(t)) return "mermaid";
-  return undefined;
+  // file extensions of the diagram formats win; then infrastructure (by name and content)
+  if (
+    ext &&
+    ["drawio", "xml", "dio", "svg", "mmd", "mermaid", "puml", "plantuml", "pu", "iuml"].includes(
+      ext,
+    )
+  )
+    return detectDiagramFormat(text, fileName);
+  return detectInfraFormat(text, fileName) ?? detectDiagramFormat(text, fileName);
 }
 
 /** Single entry point for UI and CLI. */
 export async function importDiagram(
   text: string,
   format: SourceFormat,
-  options: ImportOptions & { page?: number } = {},
+  options: ImportOptions & { page?: number; fileName?: string } = {},
 ): Promise<ImportResult> {
-  if (format === "drawio") return importDrawio(text, options);
-  if (format === "plantuml") return importPlantUml(text, options);
-  return importMermaid(text, options);
+  if (format === "terraform") return importTerraform(text, options);
+  if (format === "kubernetes") return importKubernetes(text, options);
+  if (format === "compose") return importCompose(text, options);
+  if (format === "openapi") return importOpenApi(text, options);
+  return importDiagramFormat(text, format, options);
 }

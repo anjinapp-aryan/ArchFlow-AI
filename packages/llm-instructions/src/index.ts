@@ -5,3 +5,5 @@ export * from "./prompts.ts";
 export * from "./client.ts";
 export * from "./handler.ts";
 export * from "./stats.ts";
+export * from "./explain.ts";
+export * from "./explain-handler.ts";

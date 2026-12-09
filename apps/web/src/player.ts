@@ -290,6 +290,10 @@ export class Player {
   }
 
   /** Manual view framing a world rectangle (with margin); the automatic camera is switched off. */
+  /** Smallest area (diagram units) `focusOn` frames, so a highlight keeps its neighbours visible. */
+  static readonly FOCUS_MIN_W = 480;
+  static readonly FOCUS_MIN_H = 300;
+
   focusOn(r: { x: number; y: number; w: number; h: number }): void {
     const info = this.engine.loaded;
     if (!info) return;
@@ -299,7 +303,10 @@ export class Player {
     const ch = this.canvas.clientHeight || 9;
     // zoom 1 shows the whole diagram letterboxed into the canvas; zoom z shows 1/z of it
     const fit = (w: number, h: number): number => Math.min(cw / w, ch / h);
-    const z = fit(r.w + 2 * pad, r.h + 2 * pad) / fit(b[2], b[3]);
+    // keep some surroundings in view: one component alone is never blown up to fill the canvas
+    const w = Math.max(r.w, Player.FOCUS_MIN_W);
+    const h = Math.max(r.h, Player.FOCUS_MIN_H);
+    const z = fit(w + 2 * pad, h + 2 * pad) / fit(b[2], b[3]);
     this.autoCamera = false;
     this.zoom = Math.min(Player.MAX_ZOOM, Math.max(1, z));
     this.cx = r.x + r.w / 2;

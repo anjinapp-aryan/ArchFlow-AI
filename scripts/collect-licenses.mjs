@@ -88,6 +88,11 @@ items.push(
     "@dagrejs/graphlib 4.0.6 - dependency of dagre",
   ],
   [
+    "yaml-ISC.txt",
+    join(nm, "yaml", "LICENSE"),
+    "yaml 2.9.1 (eemeli/yaml) - safe YAML parsing in the Kubernetes, Docker Compose and OpenAPI importers",
+  ],
+  [
     "drawio-Apache-2.0.txt",
     join(root, "scripts", "license-sources", "drawio-44dc33fb-LICENSE.txt"),
     "draw.io (jgraph/drawio 44dc33fb1ec64c9675b4346e667191a4e0de24de) - shape-library style names (icon-to-kind table) and the ported connection-point algorithm (drawio-anchors.ts); see THIRD_PARTY_NOTICES.md",

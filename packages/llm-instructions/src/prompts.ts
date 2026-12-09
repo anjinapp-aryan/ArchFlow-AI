@@ -67,6 +67,17 @@ export interface PromptManifest {
   core: string[];
   files: Record<string, { version: string; sha256: string }>;
   history: { promptVersion: string; date: string; outputSchema: string; notes: string }[];
+  /** "Explain with AI" prompts (`explain/`, prompt 1.5.0+), versioned with the same master version. */
+  explain?: ExplainManifest;
+}
+
+/** Manifest section of the "Explain with AI" prompts (`explain/*.md`). */
+export interface ExplainManifest {
+  outputSchema: string;
+  generation: { temperature: number; maxOutputTokens: number };
+  /** Always sent, in this order; every other `explain/mode-<mode>.md` is selected by mode. */
+  core: string[];
+  files: Record<string, { version: string; sha256: string }>;
 }
 
 export interface PromptLibrary {
@@ -74,6 +85,8 @@ export interface PromptLibrary {
   core: PromptDoc[];
   domains: PromptDoc[];
   examples: PromptExample[];
+  /** "Explain with AI": core prompts and one guidance file per mode (absent in older libraries). */
+  explain?: { core: PromptDoc[]; modes: PromptDoc[] };
   /** Files whose text differs from the hash recorded in the manifest (local edits). */
   modified: string[];
 }
@@ -164,17 +177,22 @@ export function loadPromptLibrary(root: string = PROMPTS_DIR): PromptLibrary {
   if (!SEMVER.test(manifest.promptVersion))
     throw new Error("manifest: promptVersion must be x.y.z");
   const modified: string[] = [];
-  const check = (path: string, version: string, sha256: string): void => {
-    const entry = manifest.files[path];
+  const check = (
+    path: string,
+    version: string,
+    sha256: string,
+    files: PromptManifest["files"] = manifest.files,
+  ): void => {
+    const entry = files[path];
     if (!entry) throw new Error(`${path}: not listed in the manifest`);
     if (entry.version !== version)
       throw new Error(`${path}: version ${version} differs from the manifest (${entry.version})`);
     if (entry.sha256 !== sha256) modified.push(path);
   };
-  const docs = (paths: string[]): PromptDoc[] =>
+  const docs = (paths: string[], files?: PromptManifest["files"]): PromptDoc[] =>
     paths.map((p) => {
       const d = parsePromptFile(p, read(p));
-      check(p, d.version, d.sha256);
+      check(p, d.version, d.sha256, files);
       return d;
     });
   const paths = Object.keys(manifest.files);
@@ -191,7 +209,17 @@ export function loadPromptLibrary(root: string = PROMPTS_DIR): PromptLibrary {
   for (const e of examples)
     for (const d of e.domains)
       if (!domainIds.has(d)) throw new Error(`${e.path}: unknown domain "${d}"`);
-  return { manifest, core, domains, examples, modified };
+  const ex = manifest.explain;
+  const explain = ex
+    ? {
+        core: docs(ex.core, ex.files),
+        modes: docs(
+          Object.keys(ex.files).filter((p) => !ex.core.includes(p)),
+          ex.files,
+        ),
+      }
+    : undefined;
+  return { manifest, core, domains, examples, ...(explain ? { explain } : {}), modified };
 }
 
 let cached: PromptLibrary | undefined;

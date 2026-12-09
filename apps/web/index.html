@@ -237,6 +237,15 @@
           </button>
           <button
             role="tab"
+            id="side-tab-analyze"
+            aria-controls="pane-analyze"
+            aria-selected="false"
+            tabindex="-1"
+          >
+            Analyze
+          </button>
+          <button
+            role="tab"
             id="side-tab-diagnostics"
             aria-controls="pane-diagnostics"
             aria-selected="false"
@@ -301,6 +310,14 @@
               <button id="tab-drawio" data-kind="drawio" aria-pressed="false">draw.io</button>
               <button id="tab-plantuml" data-kind="plantuml" aria-pressed="false">PlantUML</button>
               <button id="tab-json" data-kind="json" aria-pressed="false">JSON</button>
+              <button id="tab-terraform" data-kind="terraform" aria-pressed="false">
+                Terraform
+              </button>
+              <button id="tab-kubernetes" data-kind="kubernetes" aria-pressed="false">
+                Kubernetes
+              </button>
+              <button id="tab-compose" data-kind="compose" aria-pressed="false">Compose</button>
+              <button id="tab-openapi" data-kind="openapi" aria-pressed="false">OpenAPI</button>
             </div>
           </div>
           <div id="drop" class="drop">
@@ -313,7 +330,7 @@
               spellcheck="false"
               autocomplete="off"
               aria-describedby="hint"
-              placeholder="User -> API Gateway -> Orders : POST /orders&#10;Orders ..> Kafka : OrderCreated&#10;&#10;Or paste Mermaid, draw.io XML, PlantUML or JSON, or drop a file here."
+              placeholder="User -> API Gateway -> Orders : POST /orders&#10;Orders ..> Kafka : OrderCreated&#10;&#10;Or paste Mermaid, draw.io XML, PlantUML, Terraform, Kubernetes, Compose, OpenAPI or JSON, or drop files here."
             ></textarea>
             <div class="drop-hint" aria-hidden="true">Drop the file to open it</div>
           </div>
@@ -330,12 +347,20 @@
               <input
                 type="file"
                 id="file"
-                accept=".drawio,.xml,.dio,.svg,.mmd,.mermaid,.puml,.plantuml,.pu,.iuml,.md,.txt,.json"
+                accept=".drawio,.xml,.dio,.svg,.mmd,.mermaid,.puml,.plantuml,.pu,.iuml,.md,.txt,.json,.tf,.tf.json,.yaml,.yml"
+                multiple
               />
               <svg class="i" aria-hidden="true" focusable="false"><use href="#i-file" /></svg
               ><span>Open file…</span>
             </label>
             <span class="validity" id="validity" role="status" aria-live="polite"></span>
+          </div>
+          <div class="import-summary" id="import-summary" role="status" aria-live="polite" hidden>
+            <p class="import-head" id="import-head"></p>
+            <ul class="import-facts" id="import-facts"></ul>
+            <button type="button" class="link" id="import-analyze">
+              Analyze this architecture
+            </button>
           </div>
         </section>
 
@@ -694,6 +719,154 @@
           </div>
         </section>
         <section
+          id="pane-analyze"
+          class="pane"
+          role="tabpanel"
+          aria-labelledby="side-tab-analyze"
+          hidden
+        >
+          <div class="sub-tabs" id="an-tabs" role="tablist" aria-label="Analyze">
+            <button
+              role="tab"
+              id="an-tab-understand"
+              aria-controls="an-understand"
+              aria-selected="true"
+            >
+              Understand
+            </button>
+            <button
+              role="tab"
+              id="an-tab-validate"
+              aria-controls="an-validate"
+              aria-selected="false"
+              tabindex="-1"
+            >
+              Validate
+            </button>
+            <button
+              role="tab"
+              id="an-tab-compare"
+              aria-controls="an-compare"
+              aria-selected="false"
+              tabindex="-1"
+            >
+              Compare
+            </button>
+            <button
+              role="tab"
+              id="an-tab-explain"
+              aria-controls="an-explain"
+              aria-selected="false"
+              tabindex="-1"
+            >
+              Explain
+            </button>
+          </div>
+          <p class="muted small" id="an-status" role="status" aria-live="polite"></p>
+          <div
+            id="an-understand"
+            class="an-panel"
+            role="tabpanel"
+            aria-labelledby="an-tab-understand"
+          >
+            <div id="an-understand-body"></div>
+          </div>
+          <div
+            id="an-validate"
+            class="an-panel"
+            role="tabpanel"
+            aria-labelledby="an-tab-validate"
+            hidden
+          >
+            <p class="an-disclaimer small" id="an-disclaimer"></p>
+            <div class="pane-actions">
+              <button type="button" id="an-validate-run">Run review again</button>
+            </div>
+            <div class="an-toggles" id="an-severity" role="group" aria-label="Severity"></div>
+            <label class="field">
+              <span class="field-label">Category</span>
+              <select id="an-category"></select>
+            </label>
+            <p class="small" id="an-findings-count" role="status" aria-live="polite"></p>
+            <ul class="issues an-findings" id="an-findings"></ul>
+          </div>
+          <div
+            id="an-compare"
+            class="an-panel"
+            role="tabpanel"
+            aria-labelledby="an-tab-compare"
+            hidden
+          >
+            <p class="muted small">
+              Open another version (any supported format or a saved .archflow.json). It is the
+              BEFORE version and this diagram is AFTER; Swap reverses them. Neither is changed.
+            </p>
+            <div class="pane-actions">
+              <label class="file btn">
+                <input
+                  type="file"
+                  id="an-compare-file"
+                  multiple
+                  accept=".drawio,.xml,.dio,.svg,.mmd,.mermaid,.puml,.plantuml,.pu,.iuml,.md,.txt,.json,.tf,.tf.json,.yaml,.yml"
+                />
+                <svg class="i" aria-hidden="true" focusable="false"><use href="#i-file" /></svg
+                ><span>Compare with…</span>
+              </label>
+              <button type="button" id="an-swap" disabled>Swap</button>
+              <button type="button" id="an-compare-clear" hidden>Clear</button>
+            </div>
+            <p class="ai-status" id="an-compare-status" role="status" aria-live="polite"></p>
+            <div id="an-compare-body" hidden>
+              <div class="an-chips" id="an-chips"></div>
+              <div class="pair">
+                <label class="field">
+                  <span class="field-label">Change</span>
+                  <select id="an-change-kind"></select>
+                </label>
+                <label class="field">
+                  <span class="field-label">Category</span>
+                  <select id="an-change-category"></select>
+                </label>
+              </div>
+              <div class="pane-actions">
+                <button type="button" id="an-prev" title="Previous change (↑ in the list)">
+                  Previous
+                </button>
+                <button type="button" id="an-next" title="Next change (↓ in the list)">Next</button>
+                <span class="small muted" id="an-pos" role="status" aria-live="polite"></span>
+              </div>
+              <ul class="an-changes" id="an-changes" aria-label="Changes"></ul>
+            </div>
+          </div>
+          <div
+            id="an-explain"
+            class="an-panel"
+            role="tabpanel"
+            aria-labelledby="an-tab-explain"
+            hidden
+          >
+            <p class="muted small">
+              Explain with AI sends a summary of this architecture (no secrets) to this site's own
+              server when you click Explain. Points marked Source come from the diagram; Inferred
+              points are the model's conclusions.
+            </p>
+            <label class="field">
+              <span class="field-label">What to explain</span>
+              <select id="an-mode"></select>
+            </label>
+            <label class="field">
+              <span class="field-label">Focus</span>
+              <select id="an-focus"></select>
+            </label>
+            <div class="pane-actions">
+              <button type="button" id="an-explain-run" class="primary">Explain</button>
+              <button type="button" id="an-explain-cancel" hidden>Cancel</button>
+            </div>
+            <p class="ai-status" id="an-explain-status" role="status" aria-live="polite"></p>
+            <div id="an-explanation" class="an-explanation"></div>
+          </div>
+        </section>
+        <section
           id="pane-diagnostics"
           class="pane"
           role="tabpanel"
@@ -701,6 +874,10 @@
           hidden
         >
           <p class="diag-status" id="issue-count" role="status">No diagram checked yet.</p>
+          <p class="diag-review small" id="diag-review" hidden>
+            <span id="diag-review-text"></span>
+            <button type="button" class="link" id="diag-review-open">Open the review</button>
+          </p>
           <ul id="issues" class="issues" aria-live="polite"></ul>
           <p class="diag-empty muted small" id="diag-empty">
             Each time you animate, ArchFlow checks the source, the references between components and
@@ -860,7 +1037,10 @@
                       <use href="#i-upload" />
                     </svg>
                     <span class="sc-title">Import a diagram</span>
-                    <span class="sc-text">draw.io, Mermaid, PlantUML or ArchFlow JSON.</span>
+                    <span class="sc-text"
+                      >draw.io, Mermaid, PlantUML, Terraform, Kubernetes, Compose, OpenAPI or
+                      ArchFlow JSON.</span
+                    >
                   </button>
                   <button class="start-card" id="start-examples">
                     <svg class="i" aria-hidden="true" focusable="false"><use href="#i-grid" /></svg>

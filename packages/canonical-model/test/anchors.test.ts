@@ -31,7 +31,7 @@ const codes = (r: ReturnType<typeof validateCanonical>): string[] =>
 
 describe("anchor schema (minor 3)", () => {
   it("is the current minor", () => {
-    expect(CANONICAL_SCHEMA_MINOR).toBe(4);
+    expect(CANONICAL_SCHEMA_MINOR).toBe(5);
     expect(ANCHOR_SIDES).toEqual(["top", "right", "bottom", "left"]);
   });
 
@@ -109,7 +109,7 @@ describe("anchor schema (minor 3)", () => {
     const v3 = parseCanonical({ ...raw, schemaMinor: 2 });
     expect(v2.ok && v3.ok).toBe(true);
     if (!v2.ok || !v3.ok) return;
-    expect(v3.value.schemaMinor).toBe(4);
+    expect(v3.value.schemaMinor).toBe(5);
     expect(v3.value.diagram.edges).toEqual(v2.value.diagram.edges);
   });
 });

@@ -107,3 +107,62 @@ Warnings (import succeeds): `import.ids_rewritten`, `import.label_truncated`; `d
 ## 7. Size
 
 Browser bundle of importers + validator, esbuild minified: 147,732 B, **49,117 B gzip** (our code 45.7 KB, dagre 48.0 KB, zod 25.8 KB, saxes 23.6 KB, xmlchars 4.1 KB before gzip).
+
+## 8. Infrastructure importers (Phase 4)
+
+Four more importers read infrastructure source as untrusted data and emit canonical documents with **provenance** (canonical minor 5). Every node and edge records where it came from:
+
+- `format`;
+- `ref`, a stable source identity such as `aws_lb.web`, `Deployment/shop/api`, `service:web` or `tag:pets`;
+- `type`, `file` and `line`;
+- `inferred`, for relationships that are conclusions rather than statements of the source;
+- `evidence`;
+- a bounded, redacted `attrs` record. Its standard keys (`public`, `replicas`, `encrypted`, `tls`, `auth`, `privileged`, `secrets_inline`, `healthcheck`, `multi_az`, `ports`, `op:<METHOD> <path>`) feed architecture validation and comparison.
+
+Provenance is never rendered. Each importer parses its format into a source-keyed spec, and the shared builder (`src/infra/graph.ts`) maps it to canonical ids, drops dangling references with a warning, enforces the limits, lays the graph out with dagre and validates the result.
+
+- **Terraform** (`.tf`, `.tf.json`, one file or a module directory). A bounded, hand-written HCL2 parser (`src/infra/hcl.ts`); expressions are never evaluated.
+  - Resource types map to component kinds through AWS/Azure/GCP tables, and unknown types become `service`.
+  - VPCs, subnets, VNets and resource groups become nested boundaries.
+  - IAM, routing, listeners, target groups and similar plumbing are hidden, but still connect components.
+  - AWS security groups become attrs (plus inferred edges between groups).
+  - Modules become one `cloud` component each; module sources are never read.
+- **Kubernetes** (multi-document YAML, `kind: List`).
+  - Workloads become components, with the kind guessed from the image or name. Services become `balancer`s connected to the workloads they select. An Ingress becomes a `gateway`.
+  - ConfigMaps and Secrets are drawn only when referenced; Secret data is never read. PVCs and PVs become storage. Namespaces become boundaries.
+  - HPA, NetworkPolicy and ServiceAccount become attrs.
+  - Inferred edges come from env/ConfigMap values that name a Service.
+  - Helm templates are refused; kustomizations are skipped.
+- **Docker Compose**.
+  - Services become components and named volumes become `document`s; a service is placed in its first network, as a boundary.
+  - `depends_on`, `links`, `volumes_from` and `network_mode: service:x` give explicit edges. Environment values naming another service give inferred edges.
+  - Dockerfiles, env files, secrets, `extends` and `include` are never read, and `${VAR}` is never resolved.
+- **OpenAPI 3.0 / 3.1** (YAML or JSON).
+  - The model is API client -> API gateway -> one service per tag (or first path segment) -> the 40 most referenced schemas. OAuth2/OIDC identity providers and webhook/callback subscribers are added.
+  - Operations become `op:` attrs.
+  - External `$ref`s and server URLs are never fetched. Swagger 2.0 is refused.
+
+API (all exported from `@archflow/diagram-importers`; the infrastructure exports come from `src/infra/index.ts`):
+
+```ts
+// format detection and the single entry point (src/index.ts)
+type SourceFormat = "drawio" | "mermaid" | "plantuml" | "terraform" | "kubernetes" | "compose" | "openapi";
+detectFormat(text, fileName?): SourceFormat | undefined        // diagram extensions first, then detectInfraFormat, then diagram content
+importDiagram(text, format: SourceFormat, { page?, fileName?, diagramId?, name? }): Promise<ImportResult>
+detectInfraFormat(text, fileName?): "terraform" | "kubernetes" | "compose" | "openapi" | undefined
+
+// infrastructure importers (synchronous)
+importTerraform(text, { fileName?, diagramId?, name? }): ImportResult
+importTerraformFiles(files: { name: string; text: string }[], { diagramId?, name? }): ImportResult
+importKubernetes(text, { fileName?, diagramId?, name? }): ImportResult
+importCompose(text, { fileName?, diagramId?, name? }): ImportResult
+importOpenApi(text, { fileName?, diagramId?, name? }): ImportResult
+
+// shared back end, also exported
+buildArchitecture(spec, issues), safeValue(key, value), safeAttrs(entries), isSecretKey(key), lineOf(text, offset),
+parseYamlStream(text, issues, format), YAML_LIMITS
+```
+
+The `ImportResult` contract is the same as in section 2: a successful result has passed `validateCanonical`. Issue codes use the format as prefix (`terraform.*`, `kubernetes.*`, `compose.*`, `openapi.*`) plus the shared `import.*` and `validation.*` codes.
+
+The complete per-format construct tables, issue code lists, detection rules, security and resource limits, redaction rules, test performance figures and bundle sizes are in [`docs/audits/PHASE4_IMPORTER_SUPPORT_MATRIX.md`](../audits/PHASE4_IMPORTER_SUPPORT_MATRIX.md). The validation rules that read the provenance attrs are in [`docs/audits/PHASE4_VALIDATION_RULES.md`](../audits/PHASE4_VALIDATION_RULES.md).

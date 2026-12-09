@@ -1,0 +1,164 @@
+openapi: 3.0.3
+info:
+  title: Shop API
+  version: 3.4.0
+servers:
+  - url: https://api.shop.example.com
+  - url: http://10.0.0.12:8080
+security:
+  - oauth: [orders.read]
+  - bearerAuth: []
+tags:
+  - name: orders
+  - name: users
+  - name: catalog
+paths:
+  /orders:
+    get:
+      tags: [orders]
+      summary: List orders
+      parameters:
+        - name: Authorization
+          in: header
+          schema:
+            type: string
+          example: Bearer eyJhbGciOiJIUzI1NiJ9.SECRETPAYLOAD.signature
+      responses:
+        "200":
+          $ref: "#/components/responses/OrderList"
+    post:
+      tags: [orders]
+      summary: Place an order
+      requestBody:
+        $ref: "#/components/requestBodies/NewOrder"
+      callbacks:
+        orderShipped:
+          "{$request.body#/callbackUrl}":
+            post:
+              summary: Order shipped
+              requestBody:
+                content:
+                  application/json:
+                    schema:
+                      $ref: "#/components/schemas/ShipmentEvent"
+              responses:
+                "200":
+                  description: OK
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+  /orders/{id}:
+    delete:
+      tags: [orders]
+      summary: Cancel an order
+      deprecated: true
+      responses:
+        "204":
+          description: Cancelled
+  /users/{id}:
+    get:
+      tags: [users]
+      operationId: getUser
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+  /catalog/items:
+    get:
+      tags: [catalog]
+      summary: Browse catalog
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CatalogPage"
+  /catalog/legacy:
+    get:
+      tags: [catalog]
+      summary: Legacy feed
+      responses:
+        "200":
+          description: OK
+          content:
+            application/xml:
+              schema:
+                $ref: "https://schemas.example.com/legacy.json#/Feed"
+  /status:
+    get:
+      summary: Status
+      security: []
+      responses:
+        "200":
+          description: OK
+components:
+  responses:
+    OrderList:
+      description: A list of orders
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              $ref: "#/components/schemas/Order"
+  requestBodies:
+    NewOrder:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/NewOrder"
+  schemas:
+    Order:
+      type: object
+      properties:
+        id:
+          type: string
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderLine"
+        parent:
+          $ref: "#/components/schemas/Order"
+    OrderLine:
+      type: object
+      properties:
+        order:
+          $ref: "#/components/schemas/Order"
+    NewOrder:
+      type: object
+      properties:
+        callbackUrl:
+          type: string
+    User:
+      $ref: "./user.yaml#/User"
+    CatalogPage:
+      type: object
+    ShipmentEvent:
+      type: object
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    apiKeyHeader:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      x-example: sk_live_51HxSECRETKEYVALUE0123456789abcdef
+    oauth:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: https://login.example.com/authorize
+          tokenUrl: https://login.example.com/token
+          scopes:
+            orders.read: Read orders

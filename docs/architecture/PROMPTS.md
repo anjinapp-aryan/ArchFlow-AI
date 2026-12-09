@@ -128,3 +128,13 @@ The cases cover:
 - AWS ALB priority-based routing;
 - the Spring Boot request lifecycle;
 - synchronous and asynchronous microservice communication.
+
+## Explain with AI (Phase 4)
+
+`POST /api/explain` (Worker and `npm run web:serve`) explains an architecture the user already has open. It shares the provider order, timeouts, redaction, rate-limit bindings and response allow-list of `/api/instructions`; only the request, the prompts and the reply schema differ.
+
+- **Request** `{ mode, focusId?, context }`, at most 24 KB (the 4 KB cap of `/api/instructions` is unchanged), validated strictly (unknown keys refused, ids must be canonical ids). `mode` is one of `architecture`, `component`, `relationship`, `flow`, `dependencies`, `patterns`, `findings`, `improvements`, `changes`, `walkthrough`. `context` is built in the browser (`apps/web/src/explain.ts`, `buildExplainContext`): components, relationships, patterns, validation findings and, for `changes`, the comparison; bounded and truncated deterministically; secret-looking attributes and `[redacted]` values are left out.
+- **Prompts** `prompts/explain/`: `system-prompt.md` (task and output schema), `grounding-rules.md` (answer only from the context, cite element ids, mark each point `source` or `inferred`, no code, markup, SVG, JavaScript or URLs, never invent components) and one `mode-<mode>.md` guidance file per mode. They are recorded in the `explain` section of `versions/prompt-manifest.json` (prompt version 1.5.0) and embedded into the Worker like the other prompts.
+- **Reply schema** `archflow.explanation/1`: `title`, `summary`, up to 8 `sections` of up to 12 `points` (`text`, `basis` `source`|`inferred`, `refs` element ids) and an optional `walkthrough` of up to 12 steps (`title`, `text`, `nodeIds`, `edgeIds`). A reply that does not match moves on to the next provider; if none matches the error is `llm.invalid_reply`.
+- **Post-validation**: points and steps citing ids that are not in the context are dropped and counted (`dropped`); markup, code and URLs are stripped; a `source` point that cites nothing becomes `inferred`. The browser re-checks the reply shape before showing it.
+- **Rendering stays deterministic**: the model never produces renderer input directly. A walkthrough becomes Story Mode chapters only through `walkthroughToStory`, which keeps existing ids only and runs the canonical validator.

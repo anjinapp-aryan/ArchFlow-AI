@@ -1,5 +1,5 @@
 {
-  "promptVersion": "1.4.0",
+  "promptVersion": "1.5.0",
   "outputSchema": "archflow.instructions/2",
   "generation": {
     "temperature": 0,
@@ -66,6 +66,12 @@
   },
   "history": [
     {
+      "promptVersion": "1.5.0",
+      "date": "2026-12-08",
+      "outputSchema": "archflow.instructions/2",
+      "notes": "Explain with AI: explain/ prompts (master prompt with output schema archflow.explanation/1, grounding rules, one guidance file per mode), recorded in the manifest section explain. Convert to Instructions prompts unchanged."
+    },
+    {
       "promptVersion": "1.4.0",
       "date": "2026-11-28",
       "outputSchema": "archflow.instructions/2",
@@ -101,5 +107,63 @@
       "outputSchema": "archflow.instructions/1",
       "notes": "Single inline SYSTEM_PROMPT in client.ts (commit b2cfef1) with one Redis example; replies {title, request, steps}. Replies of this shape are still accepted and render the same instructions."
     }
-  ]
+  ],
+  "explain": {
+    "outputSchema": "archflow.explanation/1",
+    "generation": {
+      "temperature": 0.2,
+      "maxOutputTokens": 3000
+    },
+    "core": ["explain/system-prompt.md", "explain/grounding-rules.md"],
+    "files": {
+      "explain/grounding-rules.md": {
+        "version": "1.0.0",
+        "sha256": "26b8e6afa6e0670aaf6fa0ebd7ae89106797009d23e87dacf9ca50d7bb12bd39"
+      },
+      "explain/mode-architecture.md": {
+        "version": "1.0.0",
+        "sha256": "2be1351cad5906cf5d33e1a1b4752cebad4298a29816800225c1ae68d5cc97fc"
+      },
+      "explain/mode-changes.md": {
+        "version": "1.0.0",
+        "sha256": "c2941d91e713d9044a6b9d446de2cf0442fb73e381ddbd1bc6d4ab074dfd5034"
+      },
+      "explain/mode-component.md": {
+        "version": "1.0.0",
+        "sha256": "21c8f7971bfd9ae19cff8f40bec5cfd3e745e4cf92b5d28612e325e07399a38b"
+      },
+      "explain/mode-dependencies.md": {
+        "version": "1.0.0",
+        "sha256": "7d0f13e5776d80f93e578b8ab722fd876ef9f5928e3dbb09461f0d2e7e21f961"
+      },
+      "explain/mode-findings.md": {
+        "version": "1.0.0",
+        "sha256": "6af5e8dce61052db9c050b77dbe099fc52d205fd4d39df1bee8c52ab5552408f"
+      },
+      "explain/mode-flow.md": {
+        "version": "1.0.0",
+        "sha256": "ea5ea02aea493bbf5764b3bd6d2826559b3506b1369af111454e703683a27b18"
+      },
+      "explain/mode-improvements.md": {
+        "version": "1.0.0",
+        "sha256": "e713e3b4244d349b2571ad9a3f61630140a3534e27da937c5d3304c7645bac96"
+      },
+      "explain/mode-patterns.md": {
+        "version": "1.0.0",
+        "sha256": "e2f131d0fe3dfc63822896b51ab65348a3d302e642b454e7e445f1c29ab48ae8"
+      },
+      "explain/mode-relationship.md": {
+        "version": "1.0.0",
+        "sha256": "11ca0be81a74e92ab23530282b83c14652285e0cc01ccfd29b822b7dc17b1949"
+      },
+      "explain/mode-walkthrough.md": {
+        "version": "1.0.0",
+        "sha256": "26eb73fca6ca6261a3c43ed4f473f1424213e134078846da5d31cc6f0776bfe4"
+      },
+      "explain/system-prompt.md": {
+        "version": "1.0.0",
+        "sha256": "ebb09fa6e8bf061d29c0fa723cb0dfdc096fdb30b10690bed5afad387fef53e5"
+      }
+    }
+  }
 }

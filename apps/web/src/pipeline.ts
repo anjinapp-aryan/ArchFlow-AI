@@ -1,9 +1,16 @@
 import { parseCanonical, type CanonicalDocument } from "@archflow/canonical-model";
 import {
+  detectInfraFormat,
+  importCompose,
   importDrawio,
+  importKubernetes,
   importMermaid,
+  importOpenApi,
   importPlantUml,
+  importTerraform,
+  importTerraformFiles,
   type ImportIssue,
+  type ImportResult,
 } from "@archflow/diagram-importers";
 import {
   serializeEngineDocument,
@@ -23,7 +30,49 @@ import {
  * document JSON. Everything the UI shows comes from here, so it is tested in Node.
  */
 
-export type SourceKind = "text" | "mermaid" | "drawio" | "plantuml" | "json";
+export type SourceKind =
+  | "text"
+  | "mermaid"
+  | "drawio"
+  | "plantuml"
+  | "json"
+  | "terraform"
+  | "kubernetes"
+  | "compose"
+  | "openapi";
+
+/** Infrastructure and API sources (Phase 4): imported with provenance, analysed in Analyze. */
+export const INFRA_KINDS = ["terraform", "kubernetes", "compose", "openapi"] as const;
+export type InfraKind = (typeof INFRA_KINDS)[number];
+export const isInfraKind = (k: SourceKind): k is InfraKind =>
+  (INFRA_KINDS as readonly string[]).includes(k);
+
+/** Where the source came from: the file name is recorded in provenance (`file`). */
+export interface SourceInput {
+  fileName?: string;
+}
+
+/**
+ * Several Terraform files are kept in the one editor, each after a marker line
+ * `# archflow-file: <name>`; `splitTerraformFiles` turns the text back into the files (line
+ * numbers in provenance are then those of each file). Text without markers is one file.
+ */
+export const TF_FILE_MARKER = "# archflow-file: ";
+export function joinTerraformFiles(files: readonly { name: string; text: string }[]): string {
+  if (files.length === 1) return files[0]!.text;
+  return files.map((f) => `${TF_FILE_MARKER}${f.name}\n${f.text.replace(/\n?$/, "\n")}`).join("\n");
+}
+export function splitTerraformFiles(text: string): { name: string; text: string }[] | undefined {
+  if (!text.startsWith(TF_FILE_MARKER)) return undefined;
+  const out: { name: string; text: string }[] = [];
+  for (const chunk of text.split(/^# archflow-file: /m)) {
+    if (!chunk) continue;
+    const nl = chunk.indexOf("\n");
+    const name = (nl < 0 ? chunk : chunk.slice(0, nl)).trim() || `file${out.length + 1}.tf`;
+    out.push({ name, text: nl < 0 ? "" : chunk.slice(nl + 1).replace(/\n+$/, "") + "\n" });
+  }
+  return out;
+}
 
 export interface Issue {
   level: "error" | "warning" | "info";
@@ -72,6 +121,12 @@ const err = (i: { code: string; message: string; source?: string; path?: string 
 
 /** Guess the kind of pasted/opened content. */
 export function detectKind(text: string, fileName?: string): SourceKind {
+  // infrastructure first: `.tf.json`, OpenAPI JSON and compose.yaml are not canonical JSON/draw.io
+  if (text.startsWith(TF_FILE_MARKER)) return "terraform";
+  // a saved ArchFlow document mentions its source format in provenance: it is still ArchFlow JSON
+  if (/^\s*\{\s*"schema"\s*:\s*"archflow\/canonical@/.test(text.slice(0, 200))) return "json";
+  const infra = detectInfraFormat(text, fileName);
+  if (infra) return infra;
   const ext = fileName?.toLowerCase().split(".").pop();
   if (ext === "json") return "json";
   if (ext === "drawio" || ext === "xml" || ext === "dio" || ext === "svg") return "drawio";
@@ -93,6 +148,8 @@ export async function prepare(
   measureTitle?: TitleMeasurer,
   /** Presentation: theme (engine design system) and dimming; the default look when omitted. */
   style: RenderStyle = {},
+  /** File name of an opened file (provenance of infrastructure imports). */
+  input: SourceInput = {},
 ): Promise<PrepareResult> {
   const issues: Issue[] = [];
   let diagram: CanonicalDocument;
@@ -118,6 +175,11 @@ export async function prepare(
     if (!d.ok || !d.document) return { ok: false, issues: [...d.errors.map(err), ...issues] };
     diagram = d.document;
     sourceOptions = d.options;
+  } else if (isInfraKind(kind)) {
+    const r = importInfra(kind, text, input);
+    issues.push(...r.warnings.map(warn));
+    if (!r.ok) return { ok: false, issues: [...r.errors.map(err), ...issues] };
+    diagram = r.document;
   } else {
     const r =
       kind === "drawio"
@@ -164,6 +226,28 @@ export async function prepare(
     issues,
     sourceOptions,
   };
+}
+
+/** Run the infrastructure importer of `kind` (several Terraform files when the text has markers). */
+export function importInfra(kind: InfraKind, text: string, input: SourceInput = {}): ImportResult {
+  const options = input.fileName ? { fileName: input.fileName } : {};
+  switch (kind) {
+    case "terraform": {
+      const files = splitTerraformFiles(text);
+      return files && files.length > 1
+        ? importTerraformFiles(files)
+        : importTerraform(
+            files?.[0]?.text ?? text,
+            files?.[0] ? { fileName: files[0].name } : options,
+          );
+    }
+    case "kubernetes":
+      return importKubernetes(text, options);
+    case "compose":
+      return importCompose(text, options);
+    case "openapi":
+      return importOpenApi(text, options);
+  }
 }
 
 /** Times (ms) at which something starts: used by "previous/next event" stepping. */

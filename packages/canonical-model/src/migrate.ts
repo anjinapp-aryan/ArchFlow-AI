@@ -24,12 +24,14 @@ export const MIGRATIONS: Record<number, Migration> = {};
  * - 2 -> 3: optional `edge.fromAnchor` / `edge.toAnchor`; nothing to convert (no anchor = the
  *   renderer computes the attachment, exactly as in minor 2).
  * - 3 -> 4: optional top-level `presentation` and `story`; nothing to convert.
+ * - 4 -> 5: optional `node.provenance` / `edge.provenance` (source evidence); nothing to convert.
  */
 export const MINOR_MIGRATIONS: Record<number, Migration> = {
   0: (d) => ({ ...d, schemaMinor: 1 }),
   1: (d) => ({ ...d, schemaMinor: 2 }),
   2: (d) => ({ ...d, schemaMinor: 3 }),
   3: (d) => ({ ...d, schemaMinor: 4 }),
+  4: (d) => ({ ...d, schemaMinor: 5 }),
 };
 
 export interface MigrationError {

@@ -1,0 +1,58 @@
+openapi: 3.1.0
+info:
+  title: Billing
+  version: "2.1"
+servers:
+  - url: http://localhost:8080
+paths:
+  /invoices:
+    get:
+      tags: [invoices]
+      summary: List invoices
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Invoice"
+webhooks:
+  invoicePaid:
+    post:
+      summary: Invoice paid notification
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvoiceEvent"
+      responses:
+        "200":
+          description: Acknowledged
+  invoiceVoided:
+    post:
+      summary: Invoice voided notification
+      deprecated: true
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvoiceEvent"
+      responses:
+        "200":
+          description: Acknowledged
+components:
+  schemas:
+    Invoice:
+      type: object
+      properties:
+        id:
+          type: string
+        amount:
+          type: number
+    InvoiceEvent:
+      type: object
+      properties:
+        invoice:
+          $ref: "#/components/schemas/Invoice"

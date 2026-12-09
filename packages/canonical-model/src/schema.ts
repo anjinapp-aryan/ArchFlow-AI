@@ -14,7 +14,7 @@ export const CANONICAL_SCHEMA_ID = "archflow/canonical@1" as const;
 /** Major version (breaking changes). Encoded in the `schema` string. */
 export const CANONICAL_SCHEMA_MAJOR = 1;
 /** Minor version (additive, backwards-compatible changes). Encoded in `schemaMinor`. */
-export const CANONICAL_SCHEMA_MINOR = 4;
+export const CANONICAL_SCHEMA_MINOR = 5;
 
 /** Hard limits: protect the engine and the browser from oversized/hostile input. */
 export const LIMITS = {
@@ -95,6 +95,54 @@ const unit = finite.check(z.gte(0), z.lte(1));
  */
 export const AnchorSchema = z.strictObject({ side: z.enum(ANCHOR_SIDES), x: unit, y: unit });
 
+/** Source formats an element can be traced back to (minor 5). */
+export const PROVENANCE_FORMATS = [
+  "terraform",
+  "kubernetes",
+  "compose",
+  "openapi",
+  "drawio",
+  "mermaid",
+  "plantuml",
+  "text",
+] as const;
+/** Bounds of `provenance` (minor 5): evidence travels with the document, so it stays small. */
+export const PROVENANCE_LIMITS = { maxAttrs: 40, maxAttrKey: 64, maxText: 200 } as const;
+const ProvText = z.string().check(z.maxLength(PROVENANCE_LIMITS.maxText));
+/**
+ * Where a node or edge came from (minor 5, optional). Written by the infrastructure importers
+ * (Terraform, Kubernetes, Docker Compose, OpenAPI) and read by architecture analysis
+ * (understanding, comparison, validation, AI explanation). Never rendered. Plain data only:
+ * `attrs` holds selected, already redacted configuration values as strings (secret values are
+ * replaced by `[redacted]` before they reach the document).
+ * - `ref`: stable source identity, e.g. `aws_lb.web`, `Deployment/shop/api`, `service:web`,
+ *   `GET /users/{id}`. Comparison matches elements by `format` + `ref`.
+ * - `type`: resource type or kind, e.g. `aws_lb`, `Deployment`, `compose.service`.
+ * - `file` / `line`: location in the source (line is 1-based).
+ * - `inferred`: true when the element is a conclusion (e.g. a relationship derived from an
+ *   environment variable) rather than something the source states explicitly.
+ * - `evidence`: short human-readable reason, e.g. `depends_on`, `env DATABASE_URL -> db`.
+ */
+export const ProvenanceSchema = z.strictObject({
+  format: z.enum(PROVENANCE_FORMATS),
+  ref: z.string().check(z.minLength(1), z.maxLength(PROVENANCE_LIMITS.maxText)),
+  type: z.optional(z.string().check(z.maxLength(100))),
+  file: z.optional(ProvText),
+  line: z.optional(z.int().check(z.gte(1), z.lte(10_000_000))),
+  inferred: z.optional(z.boolean()),
+  evidence: z.optional(ProvText),
+  attrs: z.optional(
+    z
+      .record(z.string().check(z.minLength(1), z.maxLength(PROVENANCE_LIMITS.maxAttrKey)), ProvText)
+      .check(
+        z.refine(
+          (r) => Object.keys(r).length <= PROVENANCE_LIMITS.maxAttrs,
+          `at most ${PROVENANCE_LIMITS.maxAttrs} attributes`,
+        ),
+      ),
+  ),
+});
+
 export const NodeSchema = z.strictObject({
   id: IdSchema,
   label: Label,
@@ -105,6 +153,8 @@ export const NodeSchema = z.strictObject({
   w: finite.check(z.gte(LIMITS.minNodeSize), z.lte(2000)),
   h: finite.check(z.gte(LIMITS.minNodeSize), z.lte(2000)),
   groupId: z.optional(IdSchema),
+  /** Source evidence (minor 5). */
+  provenance: z.optional(ProvenanceSchema),
 });
 
 export const EdgeSchema = z.strictObject({
@@ -129,6 +179,8 @@ export const EdgeSchema = z.strictObject({
   fromAnchor: z.optional(AnchorSchema),
   /** Explicit attachment at the `to` node (minor 3). Absent = computed by the renderer. */
   toAnchor: z.optional(AnchorSchema),
+  /** Source evidence (minor 5). */
+  provenance: z.optional(ProvenanceSchema),
 });
 
 /** Absolute rectangle (diagram pixels). Added in minor 1. */
@@ -360,6 +412,8 @@ export type TimeoutEvent = z.infer<typeof TimeoutEventSchema>;
 export type NoteEvent = z.infer<typeof NoteEventSchema>;
 export type CanonicalScenario = z.infer<typeof ScenarioSchema>;
 export type CanonicalDocument = z.infer<typeof CanonicalDocumentSchema>;
+export type Provenance = z.infer<typeof ProvenanceSchema>;
+export type ProvenanceFormat = (typeof PROVENANCE_FORMATS)[number];
 export type PresentationThemeId = (typeof PRESENTATION_THEMES)[number];
 export type Presentation = z.infer<typeof PresentationSchema>;
 export type Story = z.infer<typeof StorySchema>;

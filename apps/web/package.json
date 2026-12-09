@@ -8,6 +8,7 @@
     "build": "node build.mjs"
   },
   "dependencies": {
+    "@archflow/architecture-intelligence": "0.1.0",
     "@archflow/canonical-model": "0.1.0",
     "@archflow/diagram-importers": "0.1.0",
     "@archflow/engine-host": "0.1.0",

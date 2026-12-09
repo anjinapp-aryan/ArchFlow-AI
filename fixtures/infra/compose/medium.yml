@@ -1,0 +1,113 @@
+version: "3.9"
+name: shop
+
+x-common: &common
+  restart: unless-stopped
+  networks:
+    - backend
+
+services:
+  proxy:
+    image: traefik:v3.1
+    ports:
+      - "443:443"
+      - target: 8080
+        published: 8080
+        host_ip: 127.0.0.1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [frontend, backend]
+  web:
+    <<: *common
+    build:
+      context: ./web
+      dockerfile: Dockerfile.prod
+      args:
+        NODE_ENV: production
+        NPM_TOKEN: npm_literal_token_value
+    environment:
+      API_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [frontend]
+  api:
+    <<: *common
+    image: registry.example.com/shop/api:1.4
+    expose: ["8000"]
+    environment:
+      - DATABASE_URL=postgres://shop:s3cr3t-db-pass@db:5432/shop
+      - REDIS_HOST=cache
+      - AMQP_URL=amqp://mq
+      - LOG_LEVEL=info
+      - JWT_SECRET=${JWT_SECRET}
+    env_file: [./api.env]
+    secrets: [api_key]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+    deploy:
+      replicas: 3
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_started
+  worker:
+    <<: *common
+    image: registry.example.com/shop/worker:1.4
+    environment:
+      BROKER_URL: amqp://guest:guest-literal@mq:5672/
+    depends_on: [mq, db]
+    scale: 2
+    profiles: [jobs]
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: pg-literal-password-123
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready"]
+    networks: [backend]
+  cache:
+    image: redis:7
+    healthcheck:
+      disable: true
+    networks: [backend]
+  mq:
+    image: rabbitmq:3-management
+    ports:
+      - "127.0.0.1:15672:15672"
+    networks: [backend]
+  search:
+    image: elasticsearch:8.14.0
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    networks: [backend]
+  pgadmin:
+    image: dpage/pgadmin4
+    ports: ["5050:80"]
+    networks: [backend]
+  metrics:
+    image: prom/node-exporter
+    privileged: true
+    pid: host
+    volumes:
+      - /proc:/host/proc:ro
+      - ./config:/etc/config
+    networks: [backend]
+
+networks:
+  frontend: {}
+  backend:
+    internal: true
+
+volumes:
+  dbdata: {}
+  esdata:
+    driver: local
+
+secrets:
+  api_key:
+    file: ./secrets/api_key.txt

@@ -133,6 +133,18 @@ const SPECIFIC: Record<string, Explain> = {
     body: sentence(m),
   }),
   "app.engine": (m) => ({ title: "The animation engine could not start", body: sentence(m) }),
+  "file.several": () => ({
+    title: "These files cannot be opened together",
+    body: "Several files can be opened at once only when they are all Terraform files (.tf or .tf.json) of one configuration. Open other formats one at a time.",
+  }),
+  "file.unknown_yaml": (m) => ({
+    title: "YAML format not recognised",
+    body: `${sentence(m)} ArchFlow reads Kubernetes manifests (apiVersion and kind), Docker Compose files (services:) and OpenAPI 3 documents (openapi: 3.x). Choose the format above to import it anyway.`,
+  }),
+  "terraform.syntax_error": (m) => ({
+    title: "Terraform syntax error",
+    body: `${sentence(m)} Fix the configuration (terraform validate helps), then animate again.`,
+  }),
   "drawio.from_svg": () => ({
     title: "Diagram read from SVG",
     body: "The draw.io diagram embedded in this SVG file was imported.",
@@ -146,6 +158,13 @@ const FAMILY: [RegExp, string][] = [
   [/^plantuml\./, "PlantUML import"],
   [/^drawio\./, "draw.io import"],
   [/^text\./, "Description"],
+  [/^terraform\.(empty|not_implemented)/, "Nothing imported from Terraform"],
+  [/^terraform\./, "Terraform import"],
+  [/^kubernetes\./, "Kubernetes import"],
+  [/^compose\./, "Docker Compose import"],
+  [/^openapi\./, "OpenAPI import"],
+  [/^(yaml|infra)\./, "Infrastructure import"],
+  [/^architecture\./, "Architecture review"],
   [/^synth\./, "Scenario"],
   [/^(unsupported|adapter)\./, "Not supported by the animation engine"],
   [/^version\./, "Document version"],

@@ -8,15 +8,19 @@
 // It also serves `POST /api/instructions` (one line -> architecture instructions through the LLM
 // provider configured in ArchFlow's own `.env.local`). The provider call and its key stay in this
 // process. In production the same handler runs in the Cloudflare Worker (apps/worker).
+// `POST /api/explain` ("Explain with AI") uses the same checks, usage limits and provider
+// configuration, with its own 24 KB body cap.
 import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
 import {
+  EXPLAIN_BODY_LIMIT,
   PROMPT_LIMITS,
   createProviderStats,
   defaultPromptLibrary,
+  handleExplainRequest,
   handleInstructionsRequest,
   readLlmConfig,
 } from "../packages/llm-instructions/src/index.ts";
@@ -82,10 +86,9 @@ function apiHandler(port, llm) {
   const stats = createProviderStats();
   let busy = false;
   const recent = [];
-  const send = (res, status, body, rules) => {
+  const send = (res, status, body, rules, path = "/api/instructions") => {
     for (const r of rules)
-      if (matches(r.pattern, "/api/instructions"))
-        for (const [k, v] of r.headers) res.setHeader(k, v);
+      if (matches(r.pattern, path)) for (const [k, v] of r.headers) res.setHeader(k, v);
     res.writeHead(status, {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
@@ -94,6 +97,8 @@ function apiHandler(port, llm) {
   };
   const err = (code, message) => ({ ok: false, code, message });
   return (req, res, rules, pathname) => {
+    const explain = pathname === "/api/explain";
+    const maxBody = explain ? EXPLAIN_BODY_LIMIT : PROMPT_LIMITS.maxBodyBytes;
     // only this page may call it: same host (no DNS rebinding), same origin, JSON (forces a
     // CORS preflight from any other site, which is never answered)
     const host = req.headers.host ?? "";
@@ -145,7 +150,7 @@ function apiHandler(port, llm) {
     let tooBig = false;
     req.on("data", (c) => {
       size += c.length;
-      if (size > PROMPT_LIMITS.maxBodyBytes) tooBig = true;
+      if (size > maxBody) tooBig = true;
       else chunks.push(c);
     });
     req.on("end", async () => {
@@ -159,12 +164,25 @@ function apiHandler(port, llm) {
       res.on("close", onClose);
       const started = Date.now();
       try {
-        const r = await handleInstructionsRequest(Buffer.concat(chunks).toString("utf8"), {
+        const deps = {
           config,
           signal: ctrl.signal,
           stats,
           ...(llm.fetch ? { fetch: llm.fetch } : {}),
-        });
+        };
+        const raw = Buffer.concat(chunks).toString("utf8");
+        if (explain) {
+          const r = await handleExplainRequest(raw, deps);
+          const tries = (r.body.attempts ?? [])
+            .map((a) => `${a.provider} ${a.outcome} ${a.ms} ms`)
+            .join("; ");
+          if (!llm.quiet)
+            console.log(
+              `[explain] ${r.status} ${r.body.ok ? `${r.body.provider} ${r.body.model} prompt ${r.body.meta.promptVersion} ${r.body.meta.mode} dropped ${r.body.dropped}` : r.body.code} ${Date.now() - started} ms${tries ? ` (${tries})` : ""}`,
+            );
+          return send(res, r.status, r.body, rules, pathname);
+        }
+        const r = await handleInstructionsRequest(raw, deps);
         // one log line: outcome and timing only (never the prompt, the reply or credentials)
         const tries = (r.body.attempts ?? [])
           .map((a) => `${a.provider} ${a.outcome} ${a.ms} ms`)
@@ -196,7 +214,11 @@ export function startServer(port = 0, options = {}) {
   const api = apiHandler(() => server.address().port, options.llm ?? {});
   server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
-    if (url.pathname === "/api/instructions" || url.pathname === "/api/instructions/stats")
+    if (
+      url.pathname === "/api/instructions" ||
+      url.pathname === "/api/instructions/stats" ||
+      url.pathname === "/api/explain"
+    )
       return api(req, res, rules, url.pathname);
     let path;
     try {
