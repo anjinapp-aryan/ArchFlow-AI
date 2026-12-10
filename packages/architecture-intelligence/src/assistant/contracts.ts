@@ -436,7 +436,10 @@ export const ASSISTANT_ENDPOINT = "/api/assistant";
 
 // --- bounded context sent to the server --------------------------------------------------------
 
-/** Built in the browser by `buildAssistantContext`; secret-free, bounded, ids from the document. */
+/**
+ * Built in the browser by `buildAssistantContext`; bounded, ids from the document, likely
+ * credentials redacted (best-effort, `redactSecretText`).
+ */
 export const ASSISTANT_CONTEXT_LIMITS = {
   maxBodyBytes: 48 * 1024,
   maxComponents: 120,

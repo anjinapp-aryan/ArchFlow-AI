@@ -9,6 +9,7 @@ import {
   type RequirementsSpec,
 } from "./contracts.ts";
 import { documentFingerprint } from "./fingerprint.ts";
+import { redactSecretText } from "./redact.ts";
 
 /** Headroom kept free in the request body for the instruction text, history and framing. */
 const BODY_HEADROOM = 16 * 1024;
@@ -26,6 +27,8 @@ export interface ContextOptions {
 
 const encoder = new TextEncoder();
 const clip = (s: string, n: number): string => (s.length <= n ? s : s.slice(0, n));
+/** Free text for the context: likely credentials redacted first, then clipped (see redact.ts). */
+const text = (s: string, n: number): string => clip(redactSecretText(s), n);
 const byteSize = (v: unknown): number => encoder.encode(JSON.stringify(v)).length;
 
 interface Optional {
@@ -36,9 +39,11 @@ interface Optional {
 }
 
 /**
- * Bounded, secret-free snapshot of the diagram for the assistant server. Only ids, labels,
- * kinds, a technology hint (`provenance.type`, else the subtitle), boundaries and relationship
- * semantics are copied: never provenance attributes, files or evidence. When the result would
+ * Bounded snapshot of the diagram for the assistant server. Only ids, labels, kinds, a
+ * technology hint (`provenance.type`, else the subtitle), boundaries and relationship semantics
+ * are copied: never provenance attributes, files or evidence. Likely credentials in that free
+ * text are redacted (best-effort, `redactSecretText`); the server redacts again before the
+ * provider request. When the result would
  * exceed `maxBytes` the least relevant parts go first (patterns, findings, decisions,
  * requirements), then components far from the selection; the selected neighbourhood is kept
  * longest. Never mutates the document.
@@ -121,13 +126,13 @@ export function buildAssistantContext(
       .slice(0, ASSISTANT_CONTEXT_LIMITS.maxRelationships);
     const usedGroups = new Set(nodes.map((n) => n.groupId).filter((g) => g !== undefined));
     const ctx: AssistantContext = {
-      documentName: clip(d.name, 200),
+      documentName: text(d.name, 200),
       fingerprint: documentFingerprint(doc),
       components: nodes.map((n) => {
-        const tech = clip(n.provenance?.type ?? n.subtitle ?? "", 100);
+        const tech = text(n.provenance?.type ?? n.subtitle ?? "", 100);
         return {
           id: n.id,
-          label: clip(n.label, 200),
+          label: text(n.label, 200),
           kind: n.kind,
           ...(tech ? { technology: tech } : {}),
           ...(n.groupId !== undefined ? { boundaryId: n.groupId } : {}),
@@ -137,13 +142,13 @@ export function buildAssistantContext(
         id: e.id,
         from: e.from,
         to: e.to,
-        ...(e.label ? { label: clip(e.label, 200) } : {}),
+        ...(e.label ? { label: text(e.label, 200) } : {}),
         interaction: edgeInteraction(e),
       })),
       boundaries: d.groups
         .filter((g) => usedGroups.has(g.id))
         .slice(0, 50)
-        .map((g) => ({ id: g.id, label: clip(g.label, 200) })),
+        .map((g) => ({ id: g.id, label: text(g.label, 200) })),
     };
     const sel: { componentId?: string; relationshipId?: string } = {};
     if (selCompId && ids.has(selCompId)) sel.componentId = selCompId;
@@ -152,26 +157,26 @@ export function buildAssistantContext(
     if (keep.requirements && opts.spec && opts.spec.requirements.length > 0)
       ctx.requirements = opts.spec.requirements.slice(0, 60).map((r) => ({
         id: r.id,
-        description: clip(r.description, 300),
+        description: text(r.description, 300),
         priority: r.priority,
       }));
     if (keep.adrs && opts.adrs && opts.adrs.length > 0)
       ctx.adrs = opts.adrs.slice(0, 20).map((a) => ({
         id: a.id,
-        title: clip(a.title, 160),
+        title: text(a.title, 160),
         status: a.status,
-        decision: clip(a.decision, 300),
+        decision: text(a.decision, 300),
       }));
     if (keep.findings && allFindings && allFindings.length > 0)
       ctx.findings = allFindings.slice(0, 40).map((f) => ({
         id: clip(f.id, 200),
         severity: f.severity,
-        title: clip(f.title, 200),
+        title: text(f.title, 200),
         nodeIds: f.nodeIds.filter((i) => ids.has(i)).slice(0, 60),
       }));
     if (keep.patterns && patterns && patterns.length > 0) ctx.patterns = patterns;
     if (withSummary && opts.lastProposalSummary)
-      ctx.lastProposalSummary = clip(opts.lastProposalSummary, 400);
+      ctx.lastProposalSummary = text(opts.lastProposalSummary, 400);
     return ctx;
   };
 

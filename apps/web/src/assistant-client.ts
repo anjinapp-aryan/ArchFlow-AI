@@ -53,6 +53,8 @@ export type AssistantErrorCode =
   | "assistant.unavailable"
   | "assistant.invalid_reply"
   | "assistant.rate_limited"
+  | "assistant.busy"
+  | "assistant.truncated"
   | "assistant.too_large"
   | "assistant.bad_request";
 
@@ -60,6 +62,8 @@ export interface AssistantFailure {
   ok: false;
   code: AssistantErrorCode;
   message: string;
+  /** Rate-limited only: seconds until a retry can succeed (`Retry-After`). Nothing retries by itself. */
+  retryAfterSeconds?: number;
 }
 export interface AssistantSuccess<W extends WorkflowName> {
   ok: true;
@@ -92,7 +96,12 @@ export const FAILURE_TEXT: Record<AssistantErrorCode, string> = {
     "The AI provider is unavailable right now. Nothing was changed; try again in a moment.",
   "assistant.invalid_reply":
     "The AI sent a reply that does not match the expected format, so it was discarded. Nothing was changed; try again.",
-  "assistant.rate_limited": "Too many requests; wait a minute and try again.",
+  "assistant.rate_limited":
+    "AI requests are limited per minute for each connection, shared by all AI features (a set of alternatives counts as 3). Nothing was changed and your input is kept; try again in about a minute.",
+  "assistant.busy":
+    "The AI service is busy for everyone right now (a site-wide limit per minute). Nothing was changed and your input is kept; try again in about a minute.",
+  "assistant.truncated":
+    "The AI answer was too long and was cut off at the output limit, so it was discarded. Nothing was changed; ask for less (a smaller scope or fewer items) and try again.",
   "assistant.too_large":
     "This request is too large. Shorten the text or use a smaller architecture.",
   "assistant.bad_request": "The AI service refused the request.",
@@ -109,8 +118,41 @@ const rec = (v: unknown): Record<string, unknown> | undefined =>
     ? (v as Record<string, unknown>)
     : undefined;
 
+/** Seconds from `Retry-After` (or the body's `retryAfter`), 1-3600; 60 when absent or unusable. */
+export function retryAfterSeconds(header: string | null | undefined, body?: unknown): number {
+  const fromBody = rec(body)?.["retryAfter"];
+  const candidates = [header?.trim() ?? "", fromBody];
+  for (const c of candidates) {
+    const n =
+      typeof c === "number" ? c : typeof c === "string" && /^\d+$/.test(c) ? Number(c) : NaN;
+    if (Number.isFinite(n) && n >= 1) return Math.min(3600, Math.round(n));
+  }
+  return 60;
+}
+
+const inSeconds = (s: number): string =>
+  s <= 90 ? `in about ${s} second${s === 1 ? "" : "s"}` : `in about ${Math.ceil(s / 60)} minutes`;
+
+/** A rate-limit failure that says when to retry; the user retries by clicking again. */
+function limitedFailure(
+  code: "assistant.rate_limited" | "assistant.busy",
+  seconds: number,
+): AssistantFailure {
+  return {
+    ok: false,
+    code,
+    message: FAILURE_TEXT[code].replace("in about a minute", inSeconds(seconds)),
+    retryAfterSeconds: seconds,
+  };
+}
+
 /** Map an HTTP status and error body (`{ok:false, code, message}`) to a stable client failure. */
-export function mapAssistantError(status: number, data: unknown): AssistantFailure {
+export function mapAssistantError(
+  status: number,
+  data: unknown,
+  /** The response's `Retry-After` header, if any. */
+  retryAfter?: string | null,
+): AssistantFailure {
   const body = rec(data) ?? {};
   const code = typeof body["code"] === "string" ? body["code"] : "";
   const serverMessage =
@@ -119,7 +161,11 @@ export function mapAssistantError(status: number, data: unknown): AssistantFailu
       : undefined;
   if (code.endsWith("not_configured")) return fail("assistant.not_configured");
   if (code.endsWith("timeout") || status === 504) return fail("assistant.timeout");
-  if (code.endsWith("rate_limited") || status === 429) return fail("assistant.rate_limited");
+  if (code.endsWith("truncated")) return fail("assistant.truncated");
+  if (code === "llm.busy" && status === 429)
+    return limitedFailure("assistant.busy", retryAfterSeconds(retryAfter, body));
+  if (code.endsWith("rate_limited") || status === 429)
+    return limitedFailure("assistant.rate_limited", retryAfterSeconds(retryAfter, body));
   if (code.endsWith("invalid_reply") || code.includes("schema"))
     return fail("assistant.invalid_reply");
   if (code.endsWith("unavailable") || status === 502 || status === 503)
@@ -167,10 +213,11 @@ export function readAssistantResponse<W extends WorkflowName>(
   workflow: W,
   status: number,
   data: unknown,
+  retryAfter?: string | null,
 ): AssistantResult<W> {
   const body = rec(data);
-  if (!body) return mapAssistantError(status, data);
-  if (body["ok"] !== true) return mapAssistantError(status, body);
+  if (!body) return mapAssistantError(status, data, retryAfter);
+  if (body["ok"] !== true) return mapAssistantError(status, body, retryAfter);
   if (status !== 200) return fail("assistant.invalid_reply");
   const payload = replyPayload(body, workflow);
   if (!payload) return fail("assistant.invalid_reply");
@@ -227,7 +274,7 @@ export async function callAssistant<W extends WorkflowName>(
       signal: ctrl.signal,
     });
     const data: unknown = await res.json().catch(() => undefined);
-    return readAssistantResponse(workflow, res.status, data);
+    return readAssistantResponse(workflow, res.status, data, res.headers.get("Retry-After"));
   } catch {
     if (timedOut) return fail("assistant.timeout");
     if (ctrl.signal.aborted) return fail("assistant.cancelled");
@@ -235,5 +282,41 @@ export async function callAssistant<W extends WorkflowName>(
   } finally {
     clearTimeout(timer);
     outer?.removeEventListener("abort", onAbort);
+  }
+}
+
+/**
+ * One AI request at a time. `run` refuses (returns `undefined` without calling `fn`) while a
+ * request is in flight, so a double click or a second button never sends a duplicate POST. The
+ * gate is taken synchronously, before the first `await`, so even two clicks in the same frame
+ * send one request. Nothing is queued or retried: a refused or failed request is only sent
+ * again when the user clicks again.
+ */
+export class RequestGate {
+  private ctl: AbortController | undefined;
+
+  get busy(): boolean {
+    return this.ctl !== undefined;
+  }
+
+  /** Abort the request in flight, if any (the Cancel button). */
+  cancel(): void {
+    this.ctl?.abort();
+  }
+
+  async run<T>(
+    fn: (signal: AbortSignal) => Promise<T>,
+    onBusyChange?: (busy: boolean) => void,
+  ): Promise<T | undefined> {
+    if (this.ctl) return undefined;
+    const ctl = new AbortController();
+    this.ctl = ctl;
+    onBusyChange?.(true);
+    try {
+      return await fn(ctl.signal);
+    } finally {
+      this.ctl = undefined;
+      onBusyChange?.(false);
+    }
   }
 }

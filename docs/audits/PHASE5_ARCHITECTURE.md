@@ -18,7 +18,7 @@ renderer adapter, exactly like an imported diagram.
 
 ```
 browser: Assistant tab (apps/web/src/assistant-*.ts)
-   buildAssistantContext(document)  ─►  bounded, secret-free JSON (ids, labels, kinds, boundaries)
+   buildAssistantContext(document)  ─►  bounded JSON (ids, labels, kinds, boundaries; likely credentials redacted, best-effort)
    callAssistant(workflow, input)   ─►  ONE explicit POST per click, same origin, no credentials
                                           │
                                           ▼

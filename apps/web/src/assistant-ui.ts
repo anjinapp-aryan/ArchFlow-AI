@@ -5,7 +5,12 @@ import {
   type AssistantInputs,
 } from "@archflow/architecture-intelligence";
 import type { CanonicalDocument } from "@archflow/canonical-model";
-import { callAssistant, type AssistantResult, type WorkflowName } from "./assistant-client.ts";
+import {
+  RequestGate,
+  callAssistant,
+  type AssistantResult,
+  type WorkflowName,
+} from "./assistant-client.ts";
 import { renderArchitecture, renderAlternatives } from "./assistant-architecture.ts";
 import { renderChanges } from "./assistant-changes.ts";
 import { renderChat } from "./assistant-chat.ts";
@@ -52,7 +57,7 @@ const RENDERERS: Record<Stage, (ctx: Ctx) => HTMLElement[]> = {
 export class AssistantUi {
   readonly state: AssistantState = emptyState();
   private stage: Stage = "requirements";
-  private running: AbortController | undefined;
+  private readonly gate = new RequestGate();
   private readonly ctx: Ctx;
 
   constructor(private readonly host: AssistantHost) {
@@ -86,7 +91,7 @@ export class AssistantUi {
       e.stopPropagation();
       this.select(STAGES[j]!, true);
     });
-    $("as-cancel").addEventListener("click", () => this.running?.abort());
+    $("as-cancel").addEventListener("click", () => this.gate.cancel());
     $("as-undo").addEventListener("click", () => void this.undoLast());
     $("as-save").addEventListener("click", () => this.save());
     this.ctx = this.makeCtx();
@@ -107,7 +112,7 @@ export class AssistantUi {
         delete s.relationshipId;
     }
     this.refreshBar();
-    if (!this.running && !$("pane-assistant").hidden) this.render();
+    if (!this.gate.busy && !$("pane-assistant").hidden) this.render();
   }
 
   /** Show a stage (also used by the E2E tests). */
@@ -135,14 +140,14 @@ export class AssistantUi {
   private refreshBar(): void {
     const undo = $<HTMLButtonElement>("as-undo");
     const label = this.host.undoLabel();
-    undo.disabled = label === undefined || this.running !== undefined;
+    undo.disabled = label === undefined || this.gate.busy;
     undo.title = label ? `Undo: ${label}` : "Nothing to undo";
     $<HTMLButtonElement>("as-save").disabled = !hasAnythingToExport(this.state);
   }
 
   /** Undo the last assistant-applied or generated document (button and Ctrl+Z). */
   async undoLast(): Promise<void> {
-    if (this.running) return;
+    if (this.gate.busy) return;
     const r = await this.host.undo();
     this.setStatus(r.ok ? `Undone: ${r.label}.` : r.message, r.ok ? "ok" : "error");
     this.refreshBar();
@@ -173,27 +178,25 @@ export class AssistantUi {
     this.refreshBar();
   }
 
-  /** One AI request at a time: progress text, Cancel, and no overlapping state changes. */
-  private async guarded<T>(
+  /**
+   * One AI request at a time (`RequestGate`): progress text, Cancel, and no overlapping state
+   * changes. A click while a request runs sends nothing; nothing is retried automatically.
+   */
+  private guarded<T>(
     what: string,
     fn: (signal: AbortSignal) => Promise<T>,
   ): Promise<T | undefined> {
-    if (this.running) return undefined;
-    const ctl = new AbortController();
-    this.running = ctl;
-    this.setBusy(true);
     const t0 = performance.now();
     const text = (): string =>
       `${what}… ${Math.round((performance.now() - t0) / 1000)} s (sent to this site's server only)`;
-    this.setStatus(text());
-    const tick = setInterval(() => this.setStatus(text()), 1000);
-    try {
-      return await fn(ctl.signal);
-    } finally {
-      clearInterval(tick);
-      this.running = undefined;
-      this.setBusy(false);
-    }
+    let tick: ReturnType<typeof setInterval> | undefined;
+    return this.gate.run(fn, (on) => {
+      this.setBusy(on);
+      if (on) {
+        this.setStatus(text());
+        tick = setInterval(() => this.setStatus(text()), 1000);
+      } else clearInterval(tick);
+    });
   }
 
   private render(): void {
@@ -201,7 +204,7 @@ export class AssistantUi {
     const panel = $(`as-panel-${this.stage}`);
     const activeId = panel.contains(document.activeElement) ? document.activeElement?.id : "";
     panel.replaceChildren(...RENDERERS[this.stage](this.ctx));
-    if (this.running)
+    if (this.gate.busy)
       for (const b of panel.querySelectorAll<HTMLButtonElement>("[data-ai]")) b.disabled = true;
     if (activeId) document.getElementById(activeId)?.focus({ preventScroll: true });
     this.refreshBar();
@@ -284,7 +287,7 @@ export class AssistantUi {
       state: this.state,
       host: this.host,
       doc: () => this.host.document(),
-      busy: () => this.running !== undefined,
+      busy: () => this.gate.busy,
       context: () => this.context(),
       status: (t, l) => this.setStatus(t, l),
       render: () => this.render(),

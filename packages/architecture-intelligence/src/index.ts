@@ -17,3 +17,4 @@ export * from "./assistant/fingerprint.ts";
 export * from "./assistant/change.ts";
 export * from "./assistant/review.ts";
 export * from "./assistant/context.ts";
+export * from "./assistant/redact.ts";

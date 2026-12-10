@@ -91,6 +91,34 @@ function json(status: number, body: unknown, extra: Record<string, string> = {})
 const refuse = (status: number, code: string, message: string, extra?: Record<string, string>) =>
   json(status, { ok: false, code, message }, extra);
 
+/**
+ * Seconds until a refused client may try again: the `period` of both `ratelimits` bindings in
+ * wrangler.jsonc (60 s; a test keeps the two in step). Sent as `Retry-After` and as
+ * `retryAfter` in the body, so the browser can say when to retry without guessing.
+ */
+export const RATE_LIMIT_PERIOD_SECONDS = 60;
+
+const RATE_LIMITED_MESSAGE =
+  "Too many AI requests from your connection. The limit is per minute and shared by all AI " +
+  `features (a set of alternatives counts as ${ASSISTANT_WORKFLOW_WEIGHT.alternatives} requests). Nothing was sent to the AI; try again ` +
+  `in ${RATE_LIMIT_PERIOD_SECONDS} seconds.`;
+const BUSY_MESSAGE =
+  "The AI service is busy for everyone right now (a site-wide limit per minute). Nothing was " +
+  `sent to the AI; try again in ${RATE_LIMIT_PERIOD_SECONDS} seconds.`;
+
+/** 429 with a stable code (`llm.rate_limited` per IP, `llm.busy` site-wide) and when to retry. */
+const limited = (code: "llm.rate_limited" | "llm.busy"): Response =>
+  json(
+    429,
+    {
+      ok: false,
+      code,
+      message: code === "llm.busy" ? BUSY_MESSAGE : RATE_LIMITED_MESSAGE,
+      retryAfter: RATE_LIMIT_PERIOD_SECONDS,
+    },
+    { "Retry-After": String(RATE_LIMIT_PERIOD_SECONDS) },
+  );
+
 /** Only string values: vars and secrets. Bindings (objects) are never passed to the config. */
 function stringEnv(env: WorkerEnv): Record<string, string> {
   const out: Record<string, string> = {};
@@ -157,17 +185,8 @@ async function guarded(
     return no(refuse(503, "llm.not_configured", NOT_CONFIGURED));
   const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
   if (!(await env.AI_IP_LIMIT.limit({ key: `ip:${ip}` })).success)
-    return no(
-      refuse(429, "llm.rate_limited", "Too many conversions; wait a minute and try again.", {
-        "Retry-After": "60",
-      }),
-    );
-  if (!(await env.AI_GLOBAL_LIMIT.limit({ key: "site" })).success)
-    return no(
-      refuse(429, "llm.busy", "The AI service is busy; try again in a minute.", {
-        "Retry-After": "60",
-      }),
-    );
+    return no(limited("llm.rate_limited"));
+  if (!(await env.AI_GLOBAL_LIMIT.limit({ key: "site" })).success) return no(limited("llm.busy"));
 
   // 4. the body, capped while reading
   const body = await readCapped(request, maxBodyBytes);
@@ -175,17 +194,8 @@ async function guarded(
   // the extra units of an expensive request come out of the same two budgets
   for (let i = 1; i < (weigh?.(body) ?? 1); i++) {
     if (!(await env.AI_IP_LIMIT.limit({ key: `ip:${ip}` })).success)
-      return no(
-        refuse(429, "llm.rate_limited", "Too many conversions; wait a minute and try again.", {
-          "Retry-After": "60",
-        }),
-      );
-    if (!(await env.AI_GLOBAL_LIMIT.limit({ key: "site" })).success)
-      return no(
-        refuse(429, "llm.busy", "The AI service is busy; try again in a minute.", {
-          "Retry-After": "60",
-        }),
-      );
+      return no(limited("llm.rate_limited"));
+    if (!(await env.AI_GLOBAL_LIMIT.limit({ key: "site" })).success) return no(limited("llm.busy"));
   }
   return { ok: true, body };
 }

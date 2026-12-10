@@ -630,6 +630,40 @@ describe("Phase 5: assistant", () => {
     expect((saved["adrs"] as { status: string }[])[0]!.status).toBe("accepted");
   });
 
+  it("undo refuses, and clears its stack, when the source was edited after the assistant change", async () => {
+    // regression (Phase 5 QA): undo must never put back a diagram unrelated to what is shown
+    await click("#side-tab-assistant");
+    await stage("architecture");
+    const beforeOpen = await source();
+    await click("#as-arch-open");
+    await animated();
+    expect(await source()).not.toBe(beforeOpen);
+    expect(await source()).toContain("Order Service");
+    const openedMeta = await meta();
+    expect(await page.$eval("#as-undo", (e) => (e as HTMLButtonElement).disabled)).toBe(false);
+    // the user edits the source the assistant wrote and animates it
+    const edited = (await source()).replace("Order Service", "Order Handler");
+    expect(edited).toContain("Order Handler");
+    await fill("#source", edited);
+    await click("#animate");
+    await animated();
+
+    await click("#as-undo");
+    await waitText("#as-status", "can no longer be undone");
+    expect(await source()).toBe(edited);
+    expect(await source()).not.toBe(beforeOpen);
+    expect(await meta()).toBe(openedMeta);
+    // the stack was cleared, so a second undo has nothing to restore either
+    expect(await page.$eval("#as-undo", (e) => (e as HTMLButtonElement).disabled)).toBe(true);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.down("Control");
+    await page.keyboard.press("z");
+    await page.keyboard.up("Control");
+    await frames();
+    expect(await text("#as-status")).toContain("can no longer be undone");
+    expect(await source()).toBe(edited);
+  });
+
   it("stayed same-origin, sent bounded bodies and raised no console errors", () => {
     expect(offsite).toEqual([]);
     for (const c of calls) expect(new TextEncoder().encode(c.body).byteLength).toBeLessThan(65_536);

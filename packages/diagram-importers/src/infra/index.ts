@@ -2,6 +2,7 @@ export {
   buildArchitecture,
   isSecretKey,
   lineOf,
+  looksSecret,
   safeAttrs,
   safeValue,
   type ArchitectureSpec,

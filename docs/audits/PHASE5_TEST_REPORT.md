@@ -115,16 +115,13 @@ Each has a regression test in the files above unless noted.
 - **No live LLM evaluation was run** for the assistant prompts. It makes real, paid API calls and
   needs the owner's approval. The offline evaluation only proves the scorer and the post-validation,
   not what a real model writes.
-- **`worker:build` failed under Node 24** in one agent run; the repository pins Node 22
-  (`.nvmrc`). The cause was not investigated and the build was not re-run under Node 22 here, so
-  the Worker bundle with the embedded prompt library 1.6.0 is **unverified**. Run
-  `npm run worker:build` and `npm run deploy -- --skip-build --dry-run` under Node 22 before any
-  deploy. No deploy was made.
+- **`worker:build` under Node 24/22:** the Node 24 failure did not reproduce in the closure pass;
+  the build and the deploy dry run pass under Node 22.24.0 (see the final report, closure pass).
 - **Per-IP rate limit versus alternatives weight.** Production allows 5 units per minute per IP
   and `alternatives` costs 3, so one user gets one alternatives call plus two other calls a minute.
   The setting was not changed (it is a production setting).
 - **4,000-token output cap** may truncate a large alternatives reply (up to three whole
-  architectures). A truncated reply fails the schema and costs the repair attempt. The prompts ask
+  architectures). Since the closure pass a truncated reply is detected, never repaired or used, and reported as `llm.truncated`. The prompts ask
   for compact output (12 components per alternative) to stay under it.
 - **No `remove_group` operation.** Boundaries a change leaves empty stay.
 - **Selection is a picker, not canvas selection.** The component or relationship the assistant
@@ -137,8 +134,8 @@ Each has a regression test in the files above unless noted.
 - **Simulation and Story integration is limited** to what the existing tabs support: opening the
   tab on the current diagram, and Story chapters built from an architecture's flows (or the
   Phase 4 explain walkthrough).
-- **Not re-run after the QA fixes:** typecheck, lint, the browser project, the builds and the
-  licence check. The pre-fix full CI was green (section 1).
-- **Untested branches:** the stale-proposal race in `proposeChange` and the undo refusal in
-  `main.ts` are covered by code review and the browser flow only, not by a dedicated test.
+- **Re-run after the QA fixes:** the closure pass ran the full CI, the builds and the licence check on
+  the final tree (see the final report).
+- **Dedicated tests** for the stale-proposal race, the undo refusal and reply `__proto__` keys were
+  added in the closure pass.
 - Pixel and display-list goldens were not touched: nothing in the engine path changed.

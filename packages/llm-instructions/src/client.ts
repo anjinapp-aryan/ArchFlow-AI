@@ -27,7 +27,9 @@ export type AttemptOutcome =
   | "auth_rejected"
   | "http_error"
   | "network_error"
-  | "bad_reply";
+  | "bad_reply"
+  /** The provider stopped at the output token cap: the reply is incomplete and never used. */
+  | "truncated";
 
 export interface Attempt {
   provider: ProviderId;
@@ -64,6 +66,10 @@ export type ConvertResult =
 
 export const MAX_OUTPUT_TOKENS = 4000;
 
+/** The output token cap sent to every provider: the prompt's own setting, never above 4000. */
+export const outputTokenCap = (prompt: ComposedPrompt): number =>
+  Math.min(prompt.maxOutputTokens, MAX_OUTPUT_TOKENS);
+
 export function buildRequestBody(route: ProviderRoute, prompt: ComposedPrompt): string {
   return JSON.stringify({
     model: route.model,
@@ -72,7 +78,7 @@ export function buildRequestBody(route: ProviderRoute, prompt: ComposedPrompt): 
       { role: "user", content: prompt.user },
     ],
     temperature: prompt.temperature,
-    max_tokens: Math.min(prompt.maxOutputTokens, MAX_OUTPUT_TOKENS),
+    max_tokens: outputTokenCap(prompt),
     ...route.extra,
   });
 }
@@ -85,12 +91,62 @@ export function scenarioId(scenario: InstructionScenario): string {
   return `sc-${createHash("sha256").update(JSON.stringify(scenario), "utf8").digest("hex").slice(0, 16)}`;
 }
 
-function replyContent(body: unknown): string | undefined {
+function firstChoice(body: unknown): Record<string, unknown> | undefined {
   if (typeof body !== "object" || body === null) return undefined;
   const choices = (body as { choices?: unknown }).choices;
   if (!Array.isArray(choices) || !choices.length) return undefined;
-  const content = (choices[0] as { message?: { content?: unknown } } | undefined)?.message?.content;
+  const c: unknown = choices[0];
+  return typeof c === "object" && c !== null ? (c as Record<string, unknown>) : undefined;
+}
+
+function replyContent(choice: Record<string, unknown> | undefined): string | undefined {
+  const content = (choice?.["message"] as { content?: unknown } | undefined)?.content;
   return typeof content === "string" ? content : undefined;
+}
+
+/**
+ * `finish_reason` values that mean "stopped at the output token cap". Every provider is called
+ * through its OpenAI-compatible endpoint, which reports "length" (Gemini's compatibility layer
+ * maps its native MAX_TOKENS to it); the native spellings are accepted too, case-insensitively.
+ */
+const TRUNCATION_REASONS = new Set(["length", "max_tokens", "max_output_tokens"]);
+
+/**
+ * True when the first JSON object in `content` is never closed: the text ends inside a string
+ * or with an open brace or bracket. Only used when the provider reports no finish reason.
+ */
+export function isUnterminatedJson(content: string): boolean {
+  const start = content.indexOf("{");
+  if (start < 0) return false;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < content.length; i++) {
+    const ch = content[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') inString = true;
+    else if (ch === "{" || ch === "[") depth++;
+    else if (ch === "}" || ch === "]") {
+      depth--;
+      if (depth === 0) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Whether a provider reply was cut off at the output token cap: the provider's finish reason
+ * when it reports one, otherwise an unterminated JSON object. A truncated reply is never
+ * validated, repaired or used, even if a prefix of it happens to parse.
+ */
+export function isTruncatedReply(choice: Record<string, unknown> | undefined): boolean {
+  const reason = choice?.["finish_reason"] ?? choice?.["finishReason"];
+  if (typeof reason === "string" && reason) return TRUNCATION_REASONS.has(reason.toLowerCase());
+  const content = replyContent(choice);
+  return content !== undefined && isUnterminatedJson(content);
 }
 
 const outcomeText: Record<AttemptOutcome, string> = {
@@ -101,6 +157,7 @@ const outcomeText: Record<AttemptOutcome, string> = {
   http_error: "HTTP error",
   network_error: "unreachable",
   bad_reply: "unusable reply",
+  truncated: "reply cut off at the output token limit",
 };
 
 /** "gemini: timed out after 30 s; groq: rate limited (HTTP 429)" - for people, no secrets. */
@@ -128,7 +185,8 @@ export function redact(text: string, config: LlmConfig): string {
 /**
  * One provider attempt, shared by every LLM feature: one POST, a timeout, the outer signal, the
  * HTTP status mapped to an outcome, then `check` turns the parsed model reply into a value or a
- * short problem (reported as `bad_reply`).
+ * short problem (reported as `bad_reply`). A reply cut off at the output token cap is reported
+ * as `truncated` before `check` ever sees it.
  */
 export async function attemptProvider<T>(
   route: ProviderRoute,
@@ -164,7 +222,10 @@ export async function attemptProvider<T>(
               : "http_error";
       return { ok: false, outcome, detail: `HTTP ${res.status}` };
     }
-    const content = replyContent(await res.json());
+    const choice = firstChoice(await res.json());
+    if (isTruncatedReply(choice))
+      return { ok: false, outcome: "truncated", detail: `limit ${outputTokenCap(prompt)} tokens` };
+    const content = replyContent(choice);
     if (content === undefined) return { ok: false, outcome: "bad_reply", detail: "no message" };
     const v = check(parseModelReply(content));
     if (!v.ok) return { ok: false, outcome: "bad_reply", detail: v.problem };
