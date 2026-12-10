@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-ArchFlow AI animates how requests and data travel through an existing architecture diagram (packets along the original connectors, request/response, parallel consumers, failures, retries) with exact playback controls and WebM/MP4 export. Everything runs in the browser. The only server code is the `POST /api/instructions` endpoint (LLM "Convert to Instructions", `packages/llm-instructions`): locally served by `npm run web:serve` with credentials from the git-ignored `.env.local`; in production by the small Cloudflare Worker in `apps/worker` (only `/api/*` runs it; everything else is static assets), with provider keys as Worker secrets. See `docs/deployment/PRODUCTION_LLM_AUDIT.md`.
+ArchFlow AI animates how requests and data travel through an existing architecture diagram (packets along the original connectors, request/response, parallel consumers, failures, retries) with exact playback controls and WebM/MP4 export. Everything runs in the browser. The only server code is three LLM endpoints, all in `packages/llm-instructions`: `POST /api/instructions` ("Convert to Instructions"), `POST /api/explain` ("Explain with AI", Analyze tab) and `POST /api/assistant` (architecture assistant, Assistant tab). Locally they are served by `npm run web:serve` (`scripts/serve-web.mjs`) with credentials from the git-ignored `.env.local`; in production by the small Cloudflare Worker in `apps/worker` (only `/api/*` runs it; everything else is static assets), with provider keys as Worker secrets. See `docs/deployment/PRODUCTION_LLM_AUDIT.md`.
 
 Response style for chat is set in `AGENTS.md` (terse "caveman" style; same text mirrored into `.cursor/rules`, `.clinerules`, `.windsurf`, `.github/copilot-instructions.md`, `.opencode`). Code, comments, commits and docs are written in normal prose.
 
@@ -48,7 +48,8 @@ Data flow (see `docs/architecture/WEB_APP.md`, `RENDERER_STRATEGY.md`):
 
 ```
 source text ─► apps/web/src/pipeline.ts (pure, no DOM, unit tested in Node)
-   diagram-importers (draw.io, Mermaid flowchart/sequence, PlantUML) or scenario-synthesizer text parser
+   diagram-importers (draw.io, Mermaid flowchart/sequence, PlantUML; infra: Terraform, Kubernetes, Compose, OpenAPI)
+   or scenario-synthesizer text parser
    ─► canonical-model document ─► scenario-synthesizer (if source has no scenario)
    ─► canonical-model validator ─► renderer-adapter ─► engine document JSON (AnimatedDiagrams v3)
 player.ts ─► engine-host (pinned WASM engine) ─► display list ─► painter.ts (canvas)
@@ -61,9 +62,12 @@ export.ts ─► same engine + painter on OffscreenCanvas ─► WebCodecs ─�
 - **engine/**: `upstream.lock.json` is the single source of truth for the pinned upstream revision and toolchain; `expected-hashes.json` records artifact hashes. Do not modify the upstream clone; any needed patch goes in as a patch file applied to the pinned revision.
 - **scenario-synthesizer**: diagram → animation scenario (health/routing, failures, retries) and text description → diagram. See `SYNTHESIZER.md`.
 - **simulation**: deterministic discrete-event simulation (traffic, failures, retries, circuit breakers, queues, cache, replicas), metrics, scenario library and the adapter that turns a recorded run into a canonical animation. No DOM, wall clock or `Math.random`. See `PHASE3_SIMULATION_ARCHITECTURE.md`.
-- **llm-instructions**: server-only "Convert to Instructions". Versioned prompt library (`prompts/`: core rules, keyword-selected domain guidance, golden examples, `versions/prompt-manifest.json`), Zod-validated reply schema `archflow.instructions/2`, provider failover, and the evaluation cases (`evaluation/cases`, scored by `test/evaluate.ts`). See `docs/architecture/PROMPTS.md`.
+- **diagram-importers**: diagram formats plus `src/infra/` (detect ─► parse ─► `ArchitectureSpec` ─► `buildArchitecture` in `graph.ts`: ids, dangling refs, limits, dagre layout, secret redaction). Nodes/edges may carry `provenance`. See `docs/architecture/IMPORTERS.md`, `docs/audits/PHASE4_IMPORTER_SUPPORT_MATRIX.md`.
+- **architecture-intelligence**: pure, deterministic reasoning over canonical documents (no DOM, no network): `understandArchitecture`, `validateArchitecture` (extensible rule registry in `rules/`, findings with stable ids), `compareArchitectures`, and `assistant/` (request/reply contracts, context builder, sanitizers, change preview, ADRs). Shared by the browser (Analyze and Assistant tabs: `apps/web/src/analyze-*.ts`, `assistant-*.ts`) and the server. Assistant diagram edits reach the editor only as a canonical document through the normal pipeline. See `docs/audits/PHASE4_ARCHITECTURE.md`, `PHASE5_ARCHITECTURE.md`.
+- **llm-instructions**: server-only handlers for all three endpoints (`handleInstructionsRequest`, `handleExplainRequest`, `handleAssistantRequest`). Versioned prompt library (`prompts/`: core rules, keyword-selected domain guidance, golden examples, `versions/prompt-manifest.json`), Zod-validated reply schema `archflow.instructions/2`, provider failover, and the evaluation cases (`evaluation/cases`, scored by `test/evaluate.ts`). See `docs/architecture/PROMPTS.md`.
 - **qa**: golden-frame infrastructure driven by headless Chrome (puppeteer-core).
 - **importer-eval**: importer fidelity corpus, scorer, comparison against native oracle and CogniFlow.
+- `docs/audits/` holds per-phase architecture, test and final reports (written by the `archflow-phase-implementation` skill). Where a document and the code disagree, the code is right.
 - `poc/`, `research/`, most of `docs/research` are preserved Phase 0/1.0 evidence, not product code (ignored by lint).
 
 The app owns its clock, so play/pause/step/speed are exact and export renders frame by frame without real-time playback.
@@ -81,7 +85,7 @@ The app owns its clock, so play/pause/step/speed are exact and export renders fr
 - No GSAP anywhere.
 - Strict CSP with no inline scripts or inline style attributes (`wasm-unsafe-eval` only). Labels are drawn on canvas, never inserted as HTML.
 - Importers treat input as data: XML DOCTYPE/entities refused, bounded decompression, nothing referenced by a file is fetched. 4 MB file limit.
-- No network requests, storage, cookies or analytics after page load, except the user-clicked same-origin `POST /api/instructions`. Provider keys stay server-side; never import `@archflow/llm-instructions` from `apps/web/src`. Tests mock the provider; never call a paid API from tests.
-- The production API Worker (`apps/worker`) only adds HTTP checks around the shared `handleInstructionsRequest`: same-origin only, JSON only, 4 KB cap, and Workers Rate Limiting bindings per IP and site-wide (it refuses to call providers without them). Do not reimplement LLM, prompt or schema logic there.
+- No network requests, storage, cookies or analytics after page load, except user-clicked same-origin `POST`s to the three `/api/*` endpoints (one request per click, no credentials). Replies are untrusted: the browser re-parses them against the same closed schema. Provider keys stay server-side; never import `@archflow/llm-instructions` from `apps/web/src`. Tests mock the provider; never call a paid API from tests.
+- The production API Worker (`apps/worker`) only adds HTTP checks around the shared handlers: same-origin only, JSON only, body caps (instructions 4 KB, explain 24 KB, assistant 48 KB), and Workers Rate Limiting bindings per IP and site-wide, shared by all endpoints (it refuses to call providers without them). Do not reimplement LLM, prompt or schema logic there.
 - New npm dependencies must pass `npm run licenses:check` (SPDX allow-list, exceptions in `scripts/license-exceptions.json`); engine-compiled code needs notices in `licenses/` and `THIRD_PARTY_NOTICES.md`.
 - Line endings are LF (`.gitattributes`). On Windows, `scripts/build-engine.mjs` strips `MSYSTEM` itself; paths with spaces are supported.
