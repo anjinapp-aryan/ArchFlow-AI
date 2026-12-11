@@ -1,0 +1,82 @@
+{
+  "id": "aws-e-ecs-fargate-containers",
+  "version": "1.0.0",
+  "question": "How does an ALB route requests by path to two ECS services running on Fargate?",
+  "expect": {
+    "domains": ["aws"],
+    "roles": {
+      "client": ["client", "user", "browser"],
+      "alb": ["alb", "load balancer"],
+      "svc": ["service", "task", "fargate", "ecs"]
+    },
+    "requiredRoles": ["client", "alb", "svc"],
+    "closed": true,
+    "scenarios": [
+      {
+        "name": ["orders"],
+        "steps": [
+          { "from": "client", "to": "alb", "kind": ["request"], "label": ["/orders"] },
+          { "from": "alb", "to": "svc", "kind": ["request"], "label": ["/orders"] },
+          { "from": "svc", "to": "alb", "kind": ["response"] },
+          { "from": "alb", "to": "client", "kind": ["response"] }
+        ]
+      },
+      {
+        "name": ["users"],
+        "steps": [
+          { "from": "client", "to": "alb", "kind": ["request"], "label": ["/users"] },
+          { "from": "alb", "to": "svc", "kind": ["request"], "label": ["/users"] },
+          { "from": "svc", "to": "alb", "kind": ["response"] },
+          { "from": "alb", "to": "client", "kind": ["response"] }
+        ]
+      }
+    ]
+  },
+  "reference": {
+    "title": "ALB Path Routing to ECS Fargate Services",
+    "request": "GET /orders/7",
+    "scenarios": [
+      {
+        "name": "Path /orders/* to the orders service",
+        "steps": [
+          { "from": "Client", "to": "ALB", "kind": "request", "label": "GET /orders/7" },
+          {
+            "from": "ALB",
+            "to": "Orders Service (Fargate)",
+            "kind": "request",
+            "label": "rule path /orders/*"
+          },
+          {
+            "from": "Orders Service (Fargate)",
+            "to": "ALB",
+            "kind": "response",
+            "label": "HTTP 200 order 7"
+          },
+          { "from": "ALB", "to": "Client", "kind": "response", "label": "HTTP 200 order 7" }
+        ],
+        "failures": []
+      },
+      {
+        "name": "Path /users/* to the users service",
+        "steps": [
+          { "from": "Client", "to": "ALB", "kind": "request", "label": "GET /users/3" },
+          {
+            "from": "ALB",
+            "to": "Users Service (Fargate)",
+            "kind": "request",
+            "label": "rule path /users/*"
+          },
+          {
+            "from": "Users Service (Fargate)",
+            "to": "ALB",
+            "kind": "response",
+            "label": "HTTP 200 user 3"
+          },
+          { "from": "ALB", "to": "Client", "kind": "response", "label": "HTTP 200 user 3" }
+        ],
+        "failures": []
+      }
+    ],
+    "monitors": []
+  }
+}

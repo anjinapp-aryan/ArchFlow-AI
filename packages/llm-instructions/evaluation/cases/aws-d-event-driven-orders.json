@@ -1,0 +1,97 @@
+{
+  "id": "aws-d-event-driven-orders",
+  "version": "1.0.0",
+  "question": "How does an event-driven AWS order flow move from API Gateway and Lambda through EventBridge, SQS and SNS to the functions that process it?",
+  "expect": {
+    "domains": ["aws", "microservices"],
+    "roles": {
+      "client": ["client", "user", "browser"],
+      "api": ["api gateway"],
+      "orders": ["order function", "order service"],
+      "bus": ["eventbridge", "event bus"],
+      "queue": ["sqs", "queue"],
+      "topic": ["sns", "topic"],
+      "worker": ["fulfillment function", "email function", "function"]
+    },
+    "requiredRoles": ["client", "api", "orders", "bus", "queue", "topic", "worker"],
+    "closed": true,
+    "scenarios": [
+      {
+        "name": ["order"],
+        "steps": [
+          { "from": "client", "to": "api", "kind": ["request"], "label": ["post"] },
+          { "from": "api", "to": "orders", "kind": ["request"] },
+          { "from": "orders", "to": "bus", "kind": ["async"] },
+          { "from": "orders", "to": "api", "kind": ["response"] },
+          { "from": "api", "to": "client", "kind": ["response"], "label": ["202"] },
+          { "from": "bus", "to": "queue", "kind": ["async"] },
+          { "from": "queue", "to": "worker", "kind": ["async"] }
+        ],
+        "require": [{ "from": "bus", "to": "topic", "kind": ["async"] }],
+        "forbid": [{ "from": "worker", "to": "client" }]
+      }
+    ]
+  },
+  "reference": {
+    "title": "Event-Driven Order Processing",
+    "request": "POST /orders",
+    "scenarios": [
+      {
+        "name": "Order placed",
+        "steps": [
+          { "from": "Client", "to": "API Gateway", "kind": "request", "label": "POST /orders" },
+          {
+            "from": "API Gateway",
+            "to": "Order Function",
+            "kind": "request",
+            "label": "invoke with order JSON"
+          },
+          {
+            "from": "Order Function",
+            "to": "EventBridge Bus",
+            "kind": "async",
+            "label": "PutEvents OrderPlaced"
+          },
+          {
+            "from": "Order Function",
+            "to": "API Gateway",
+            "kind": "response",
+            "label": "statusCode 202"
+          },
+          {
+            "from": "API Gateway",
+            "to": "Client",
+            "kind": "response",
+            "label": "HTTP 202 Accepted"
+          },
+          {
+            "from": "EventBridge Bus",
+            "to": "SQS Fulfillment Queue",
+            "kind": "async",
+            "label": "rule fulfil OrderPlaced"
+          },
+          {
+            "from": "EventBridge Bus",
+            "to": "SNS Notifications Topic",
+            "kind": "async",
+            "label": "rule notify OrderPlaced"
+          },
+          {
+            "from": "SQS Fulfillment Queue",
+            "to": "Fulfillment Function",
+            "kind": "async",
+            "label": "poll batch of 1 message"
+          },
+          {
+            "from": "SNS Notifications Topic",
+            "to": "Email Function",
+            "kind": "async",
+            "label": "OrderPlaced notification"
+          }
+        ],
+        "failures": []
+      }
+    ],
+    "monitors": []
+  }
+}

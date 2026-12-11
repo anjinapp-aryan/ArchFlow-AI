@@ -176,13 +176,8 @@ const ICON_KINDS: ReadonlyMap<string, Kind> = new Map(
   }),
 );
 
-/**
- * Kind from a draw.io cloud icon in a parsed style, with the icon key that decided it.
- * `style` maps style keys (`shape`, `resIcon`, `prIcon`, `image`) to values.
- */
-export function kindFromIcon(
-  style: ReadonlyMap<string, string>,
-): { kind: Kind; icon: string } | undefined {
+/** Icon keys (`aws4.<name>`, `azure2.<name>`, ...) named by a draw.io style. */
+function iconKeys(style: ReadonlyMap<string, string>): string[] {
   const keys: string[] = [];
   for (const k of ["resIcon", "shape"]) {
     // `_alt` icons are drawing variants of the same AWS service
@@ -195,9 +190,60 @@ export function kindFromIcon(
   }
   const img = /^img\/lib\/azure2\/[a-z_]+\/([A-Za-z0-9_]+)\.svg$/.exec(style.get("image") ?? "");
   if (img) keys.push(`azure2.${img[1]!.toLowerCase()}`);
-  for (const key of keys) {
+  return keys;
+}
+
+/**
+ * Kind from a draw.io cloud icon in a parsed style, with the icon key that decided it.
+ * `style` maps style keys (`shape`, `resIcon`, `prIcon`, `image`) to values.
+ */
+export function kindFromIcon(
+  style: ReadonlyMap<string, string>,
+): { kind: Kind; icon: string } | undefined {
+  for (const key of iconKeys(style)) {
     const kind = ICON_KINDS.get(key);
     if (kind) return { kind, icon: key };
   }
   return undefined;
 }
+
+/**
+ * draw.io AWS4 icon names -> AWS service id, as `name` (id `aws.<name with _ as ->`) or
+ * `name:id` (id `aws.<id>`). Only ids the AWS catalogue guarantees (`REQUIRED_SERVICE_IDS`,
+ * checked by a unit test) are used, so the importer does not need the catalogue itself.
+ */
+const AWS4_SERVICES = new Map(
+  (
+    "ec2 instance:ec2 instances:ec2 lambda lambda_function:lambda ecs elastic_container_service:ecs " +
+    "eks elastic_kubernetes_service:eks ecr elastic_container_registry:ecr fargate elastic_beanstalk " +
+    "ec2_auto_scaling auto_scaling2:ec2-auto-scaling elastic_load_balancing:elb classic_load_balancer:elb " +
+    "application_load_balancer:elb.alb network_load_balancer:elb.nlb cloudfront route_53:route53 " +
+    "api_gateway nat_gateway:vpc.nat-gateway internet_gateway:vpc.internet-gateway endpoints:vpc.endpoint " +
+    "direct_connect transit_gateway rds rds_instance:rds aurora aurora_instance:aurora dynamodb " +
+    "elasticache elasticache_for_redis:elasticache elasticache_for_memcached:elasticache " +
+    "elasticache_for_valkey:elasticache redshift s3 simple_storage_service:s3 elastic_file_system:efs " +
+    "elastic_block_store:ebs backup sqs sns eventbridge step_functions kinesis kinesis_data_streams:kinesis " +
+    "mq identity_and_access_management:iam cognito waf shield key_management_service:kms secrets_manager " +
+    "certificate_manager cloudwatch cloudwatch_2:cloudwatch cloudtrail systems_manager " +
+    "users:general.users user:general.users client:general.client mobile_client:general.mobile-client " +
+    "internet:general.internet internet_alt1:general.internet internet_alt2:general.internet " +
+    "traditional_server:general.on-premises corporate_data_center:general.on-premises"
+  )
+    .split(" ")
+    .map((e): [string, string] => {
+      const [name, id] = e.split(":") as [string, string | undefined];
+      return [`aws4.${name}`, `aws.${id ?? name.replace(/_/g, "-")}`];
+    }),
+);
+
+/** AWS service id (e.g. `aws.rds`) of a draw.io AWS4 icon in a parsed style, if known. */
+export function serviceFromIcon(style: ReadonlyMap<string, string>): string | undefined {
+  for (const key of iconKeys(style)) {
+    const id = AWS4_SERVICES.get(key);
+    if (id) return id;
+  }
+  return undefined;
+}
+
+/** The draw.io AWS4 icon table (for tests). */
+export const AWS4_SERVICE_IDS: ReadonlyMap<string, string> = AWS4_SERVICES;

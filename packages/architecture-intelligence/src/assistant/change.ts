@@ -1,4 +1,6 @@
+import { layoutAws } from "@archflow/aws-architecture";
 import {
+  CANONICAL_SCHEMA_MINOR,
   validateCanonical,
   type CanonicalDocument,
   type CanonicalEdge,
@@ -16,6 +18,7 @@ import {
   type ChangeOperation,
   type ChangeProposal,
 } from "./contracts.ts";
+import { checkAwsDocument, formatAwsIssue, isAwsDocument, isKnownAwsService } from "./aws.ts";
 import { documentFingerprint } from "./fingerprint.ts";
 
 /**
@@ -23,6 +26,13 @@ import { documentFingerprint } from "./fingerprint.ts";
  * id-based operations (see `ChangeOperationSchema`); nothing the model says is applied directly.
  * Everything here is pure: the input document is never mutated, and the caller writes the
  * returned document through the editor so undo keeps working.
+ *
+ * AWS diagrams (canonical minor 6): operations may carry a service id, a configuration, a
+ * container kind and a step number. Unknown service ids are dropped like unknown ids. When the
+ * edited diagram uses AWS typing, new or moved components and new containers are placed by
+ * `layoutAws`, and the change is refused when it introduces an AWS error or a placement the AI
+ * must not make (`checkAwsDocument` in strict mode; problems the diagram already had are not
+ * counted).
  */
 
 export type ChangeFailure = {
@@ -81,6 +91,8 @@ function simulate(op: ChangeOperation, st: SimState): string | undefined {
       if (st.everNodes.has(op.node.id)) return `component id "${op.node.id}" is already used`;
       if (op.node.groupId !== undefined && !st.groups.has(op.node.groupId))
         return `unknown boundary "${op.node.groupId}"`;
+      if (op.node.service !== undefined && !isKnownAwsService(op.node.service))
+        return `unknown AWS service "${op.node.service}"`;
       st.nodes.add(op.node.id);
       st.everNodes.add(op.node.id);
       return undefined;
@@ -89,6 +101,8 @@ function simulate(op: ChangeOperation, st: SimState): string | undefined {
       if (Object.values(op.set).every((v) => v === undefined)) return "nothing to change";
       if (op.set.groupId !== undefined && !st.groups.has(op.set.groupId))
         return `unknown boundary "${op.set.groupId}"`;
+      if (op.set.service !== undefined && !isKnownAwsService(op.set.service))
+        return `unknown AWS service "${op.set.service}"`;
       return undefined;
     case "remove_node":
       if (!st.nodes.has(op.id)) return `unknown component "${op.id}"`;
@@ -303,7 +317,7 @@ function mapInteraction(i: string | undefined): Pick<CanonicalEdge, "stroke" | "
 function describe(op: ChangeOperation): string {
   switch (op.op) {
     case "add_node":
-      return `Add component "${op.node.label}" (${op.node.kind})`;
+      return `Add component "${op.node.label}" (${op.node.service ?? op.node.kind})`;
     case "update_node":
       return `Update component "${op.id}"`;
     case "remove_node":
@@ -315,7 +329,7 @@ function describe(op: ChangeOperation): string {
     case "remove_edge":
       return `Remove relationship "${op.id}"`;
     case "add_group":
-      return `Add boundary "${op.group.label}"`;
+      return `Add boundary "${op.group.label}"${op.group.kind ? ` (${op.group.kind})` : ""}`;
   }
 }
 
@@ -328,6 +342,8 @@ interface Applied {
   removedNodes: Set<string>;
   removedEdges: Set<string>;
   rewiredEdges: Set<string>;
+  /** Components added, or moved to another boundary, and boundaries added. */
+  structural: boolean;
 }
 
 function applyOps(doc: CanonicalDocument, ops: readonly ChangeOperation[]): Applied {
@@ -339,6 +355,7 @@ function applyOps(doc: CanonicalDocument, ops: readonly ChangeOperation[]): Appl
   const rewiredEdges = new Set<string>();
   const pending = new Set<string>();
   const placedSet = new Set<string>();
+  let structural = false;
 
   for (const op of ops) {
     switch (op.op) {
@@ -361,7 +378,10 @@ function applyOps(doc: CanonicalDocument, ops: readonly ChangeOperation[]): Appl
         };
         if (op.node.subtitle !== undefined) n.subtitle = op.node.subtitle;
         if (op.node.groupId !== undefined) n.groupId = op.node.groupId;
+        if (op.node.service !== undefined) n.service = op.node.service;
+        if (op.node.config !== undefined) n.config = { ...op.node.config };
         nodes.set(n.id, n);
+        structural = true;
         pending.add(n.id);
         break;
       }
@@ -371,7 +391,12 @@ function applyOps(doc: CanonicalDocument, ops: readonly ChangeOperation[]): Appl
         if (op.set.label !== undefined) next.label = op.set.label;
         if (op.set.subtitle !== undefined) next.subtitle = op.set.subtitle;
         if (op.set.kind !== undefined) next.kind = op.set.kind;
-        if (op.set.groupId !== undefined) next.groupId = op.set.groupId;
+        if (op.set.groupId !== undefined && op.set.groupId !== cur.groupId) {
+          next.groupId = op.set.groupId;
+          structural = true;
+        }
+        if (op.set.service !== undefined) next.service = op.set.service;
+        if (op.set.config !== undefined) next.config = { ...op.set.config };
         nodes.set(op.id, next);
         break;
       }
@@ -403,6 +428,7 @@ function applyOps(doc: CanonicalDocument, ops: readonly ChangeOperation[]): Appl
           },
         };
         if (op.edge.label !== undefined) e.label = op.edge.label;
+        if (op.edge.step !== undefined) e.step = op.edge.step;
         edges.set(e.id, e);
         break;
       }
@@ -410,6 +436,7 @@ function applyOps(doc: CanonicalDocument, ops: readonly ChangeOperation[]): Appl
         const cur = edges.get(op.id)!;
         const next: CanonicalEdge = { ...cur };
         if (op.set.label !== undefined) next.label = op.set.label;
+        if (op.set.step !== undefined) next.step = op.set.step;
         if (op.set.interaction !== undefined)
           Object.assign(next, mapInteraction(op.set.interaction));
         if (op.set.from !== undefined && op.set.from !== cur.from) {
@@ -436,7 +463,9 @@ function applyOps(doc: CanonicalDocument, ops: readonly ChangeOperation[]): Appl
           id: op.group.id,
           label: op.group.label,
           ...(op.group.parentId !== undefined ? { parentId: op.group.parentId } : {}),
+          ...(op.group.kind !== undefined ? { kind: op.group.kind } : {}),
         });
+        structural = true;
         break;
     }
   }
@@ -473,6 +502,7 @@ function applyOps(doc: CanonicalDocument, ops: readonly ChangeOperation[]): Appl
     removedNodes,
     removedEdges,
     rewiredEdges,
+    structural,
   };
 }
 
@@ -717,9 +747,51 @@ export function previewChange(
   if (story) candidate.story = story;
   else delete candidate.story;
 
-  const fin = finalise(candidate, warnings);
+  const awsAfter = isAwsDocument(candidate);
+  let staged = candidate;
+  if (awsAfter) {
+    // AWS fields need canonical minor 6; typed containers are laid out by the AWS layout
+    staged = { ...staged, schemaMinor: Math.max(staged.schemaMinor ?? 0, CANONICAL_SCHEMA_MINOR) };
+    if (a.structural) {
+      try {
+        staged = layoutAws(staged);
+        warnings.push("The AWS layout was recomputed for the new or moved components.");
+      } catch (e) {
+        return {
+          ok: false,
+          code: "change.invalid",
+          message: `The AWS layout failed: ${e instanceof Error ? e.message : String(e)}`.slice(
+            0,
+            300,
+          ),
+        };
+      }
+    }
+  }
+
+  const fin = finalise(staged, warnings);
   if (!fin.ok) return { ok: false, code: "change.invalid", message: fin.message };
   const after = fin.doc;
+
+  if (awsAfter) {
+    const key = (i: { code: string; message: string }) => `${i.code}|${i.message}`;
+    const base = checkAwsDocument(doc, true);
+    const before = new Set(base.errors.map(key));
+    const checked = checkAwsDocument(after, true);
+    const fresh = checked.errors.filter((i) => !before.has(key(i)));
+    if (fresh.length > 0)
+      return {
+        ok: false,
+        code: "change.invalid",
+        message: `The change would break the AWS architecture: ${fresh
+          .slice(0, 3)
+          .map(formatAwsIssue)
+          .join("; ")}`,
+      };
+    const beforeWarn = new Set(base.warnings.map(key));
+    for (const w of checked.warnings.filter((i) => !beforeWarn.has(key(i))).slice(0, 5))
+      warnings.push(formatAwsIssue(w));
+  }
 
   // Phase 4 reference checks: the edit must not introduce a dangling or invalid reference.
   const beforeErrors = new Set(

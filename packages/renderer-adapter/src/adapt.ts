@@ -20,6 +20,7 @@ import { PROBE_PACKET, connectorStyle, packetLook } from "./connector-style.ts";
 import { THEMES, type ThemeId } from "./themes.ts";
 import { DIM_HOLD_EFFECT, dimSteps } from "./dim.ts";
 import { anchoredOrthogonalRoute } from "./anchors.ts";
+import { SERVICE_NODE_TEXT, serviceNodeStyle, typedContainers } from "./aws.ts";
 
 export interface AdaptError {
   /** `validation.*` (input invalid) or `unsupported.*` (valid input the engine cannot represent). */
@@ -49,6 +50,12 @@ export interface AdaptOptions {
   theme?: ThemeId;
   /** Fade components that are not involved in what is happening (engine node effects). */
   dimInactive?: boolean;
+  /**
+   * Colour a typed service node (`node.service`) sits on: the fill of its container, or
+   * undefined for the canvas background (`background`). Its engine box takes this colour so it
+   * stays invisible under the icon tile ArchFlow paints over it.
+   */
+  serviceSurface?: (nodeId: string, background: string) => string | undefined;
 }
 
 /** Width of `label` drawn bold at `fontPx` in font `family` ("" = the default stack). */
@@ -87,11 +94,14 @@ export function adaptValidated(doc: CanonicalDocument, options: AdaptOptions = {
   const flatten = options.groups === "flatten";
   const theme = THEMES[options.theme ?? "default"];
 
-  if (flatten && diagram.groups.length > 0)
+  // typed containers with a frame are drawn by ArchFlow itself (under the engine frame)
+  const drawn = flatten ? typedContainers(doc).length : 0;
+  const notDrawn = diagram.groups.length - drawn;
+  if (flatten && notDrawn > 0)
     warnings.push({
       code: "info.groups_flattened",
       path: "/diagram/groups",
-      message: `${diagram.groups.length} group(s) not drawn: the engine has no containers; their components are rendered`,
+      message: `${notDrawn} group(s) not drawn: the engine has no containers; their components are rendered`,
     });
   if (!flatten && diagram.groups.length > 0)
     errors.push({
@@ -115,19 +125,37 @@ export function adaptValidated(doc: CanonicalDocument, options: AdaptOptions = {
     });
   if (errors.length > 0 || !scenario) return { ok: false, errors };
 
-  const nodes: EngineNode[] = diagram.nodes.map((n) => ({
-    id: n.id,
-    label: n.label,
-    kind: n.kind,
-    x: n.x,
-    y: n.y,
-    w: n.w,
-    h: n.h,
-    ...(n.subtitle !== undefined ? { subtitle: n.subtitle } : {}),
-    ...fitTitle(n.label, n.kind, n.w, options.measureTitle, theme.fontFamily),
-  }));
+  const background = theme.scene?.background ?? diagram.background ?? theme.palette.background;
+  const nodes: EngineNode[] = diagram.nodes.map((n) =>
+    n.service !== undefined
+      ? // a typed service: ArchFlow paints its icon and label over an invisible engine box
+        ((surface: string): EngineNode => ({
+          id: n.id,
+          label: "",
+          kind: n.kind,
+          x: n.x,
+          y: n.y,
+          w: n.w,
+          h: n.h,
+          subtitle: SERVICE_NODE_TEXT,
+          accent: surface,
+          style: serviceNodeStyle(surface),
+        }))(options.serviceSurface?.(n.id, background) ?? background)
+      : {
+          id: n.id,
+          label: n.label,
+          kind: n.kind,
+          x: n.x,
+          y: n.y,
+          w: n.w,
+          h: n.h,
+          ...(n.subtitle !== undefined ? { subtitle: n.subtitle } : {}),
+          ...fitTitle(n.label, n.kind, n.w, options.measureTitle, theme.fontFamily),
+        },
+  );
 
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const serviceIds = new Set(diagram.nodes.filter((n) => n.service !== undefined).map((n) => n.id));
   const usedIds = new Set<string>([
     ...diagram.nodes.map((n) => n.id),
     ...diagram.edges.map((e) => e.id),
@@ -277,7 +305,12 @@ export function adaptValidated(doc: CanonicalDocument, options: AdaptOptions = {
           duration: ev.durationMs,
           nodeId: ev.nodeId,
           state: ev.state,
-          ...(ev.label !== undefined ? { label: ev.label } : {}),
+          // a service tile shows its state name itself (the engine's would sit inside the tile)
+          ...(serviceIds.has(ev.nodeId)
+            ? { label: SERVICE_NODE_TEXT }
+            : ev.label !== undefined
+              ? { label: ev.label }
+              : {}),
         });
         break;
       case "timeout":

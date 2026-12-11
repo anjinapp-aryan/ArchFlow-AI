@@ -3,3 +3,6 @@
 *.webm binary
 # licence texts are SHA-256 pinned in licenses/MANIFEST.json: keep their bytes exact
 licenses/*.txt -text
+# vendored official AWS icons: keep their bytes exact (some files use CRLF); SHA-256 pinned in
+# packages/aws-architecture/src/icon-data.generated.json and licenses/ASSETS.json
+assets/aws-architecture-icons/**/*.svg -text

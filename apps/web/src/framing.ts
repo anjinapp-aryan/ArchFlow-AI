@@ -8,6 +8,7 @@ import {
   type CameraPlan,
   type EndingSummary,
 } from "@archflow/renderer-adapter";
+import { unionBounds, type AwsScene } from "./aws-render.ts";
 
 /**
  * The world rectangle painted at instant `t`, shared by playback and video export so both frame
@@ -20,6 +21,14 @@ export function cameraFrameBounds(
   t: number,
 ): Bounds {
   return plan?.enabled ? cameraBoundsAt(plan, t) : content;
+}
+
+/**
+ * The world rectangle of everything a frame shows: the engine's content (`bounds`) and, for AWS
+ * diagrams, ArchFlow's containers, tiles and badges. Shared by playback and every export.
+ */
+export function contentBounds(engine: Bounds, aws: AwsScene | undefined): Bounds {
+  return aws ? unionBounds(engine, aws.layout.bounds) : engine;
 }
 
 /**

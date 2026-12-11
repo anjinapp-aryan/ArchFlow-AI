@@ -1,3 +1,5 @@
+import { exportPng, exportSvg } from "./export-image.ts";
+import type { AwsStyleChoice } from "./aws-render.ts";
 import {
   exportVideo,
   pickCodec,
@@ -125,6 +127,9 @@ const ui = {
   export: $<HTMLButtonElement>("export"),
   cancel: $<HTMLButtonElement>("cancel"),
   downloadJson: $<HTMLButtonElement>("download-json"),
+  exportPng: $<HTMLButtonElement>("export-png"),
+  exportSvg: $<HTMLButtonElement>("export-svg"),
+  awsStyle: $<HTMLSelectElement>("aws-style"),
   progress: $<HTMLProgressElement>("progress"),
   exportMsg: $<HTMLParagraphElement>("export-msg"),
   docTitle: $<HTMLSpanElement>("doc-title"),
@@ -1077,9 +1082,15 @@ function exportBlocks(): boolean {
   return true;
 }
 
+const awsStyleChoice = (): AwsStyleChoice => {
+  const v = ui.awsStyle.value;
+  return v === "light" || v === "dark" ? v : "auto";
+};
+
 const style = (): RenderStyle => ({
   theme: isThemeId(ui.theme.value) ? (ui.theme.value as ThemeId) : "default",
   dimInactive: ui.dim.checked,
+  awsStyle: awsStyleChoice(),
 });
 
 /** Switch theme or dimming of the current animation, keeping its position and play state. */
@@ -1452,6 +1463,7 @@ async function doExport(): Promise<void> {
         ...(player.summary ? { summary: player.summary } : {}),
         labels: player.labels,
         ...(player.timeline ? { timeline: player.timeline } : {}),
+        ...(player.aws ? { aws: player.aws, awsStyle: player.awsStyle } : {}),
         format,
         width: w,
         height: h,
@@ -1498,6 +1510,37 @@ async function doExport(): Promise<void> {
     ui.openExportLabel.textContent = "Export";
     player.loop = ui.loop.checked;
     if (wasPlaying) player.play();
+  }
+}
+
+/** PNG or SVG of the frame shown now (the whole diagram, without manual zoom or camera). */
+async function doExportImage(kind: "png" | "svg"): Promise<void> {
+  if (!player || !current || exporting) {
+    if (!current) setExportMsg("Animate a diagram first.", "error");
+    return;
+  }
+  const button = kind === "png" ? ui.exportPng : ui.exportSvg;
+  button.disabled = true;
+  try {
+    const at = player.timeline?.scenarioTime(player.time) ?? player.time;
+    const req = {
+      engine: player.engine,
+      text: player.text,
+      at,
+      hiddenMarkers: player.hiddenMarkers,
+      ...(player.summary ? { summary: player.summary } : {}),
+      labels: player.labels,
+      ...(player.aws ? { aws: player.aws, awsStyle: player.awsStyle } : {}),
+    };
+    const blob = kind === "png" ? await exportPng(req) : await exportSvg(req);
+    const name = `${fileBase()}.${kind}`;
+    const url = download(blob, name);
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    setExportMsg(`Saved ${name} (${Math.max(1, Math.round(blob.size / 1024))} KB).`, "ok");
+  } catch (e) {
+    setExportMsg(`Export failed: ${(e as Error).message}`, "error");
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -1853,6 +1896,10 @@ function wire(): void {
     applyStyle();
     updateExportInfo();
   });
+  ui.awsStyle.addEventListener("change", () => {
+    player?.setAwsStyle(awsStyleChoice());
+    applyStyle(); // service boxes take the colour of their container in the new look
+  });
   ui.viewMenu.addEventListener("click", () => {
     const open = ui.viewPop.hidden;
     ui.viewPop.hidden = !open;
@@ -1959,6 +2006,8 @@ function wire(): void {
     ui.exportMsg.querySelector("a")?.remove();
   });
   ui.export.addEventListener("click", () => void doExport());
+  ui.exportPng.addEventListener("click", () => void doExportImage("png"));
+  ui.exportSvg.addEventListener("click", () => void doExportImage("svg"));
   ui.cancel.addEventListener("click", () => exporting?.abort());
   ui.size.addEventListener("change", () => void refreshFormats());
   ui.fps.addEventListener("change", () => void refreshFormats());

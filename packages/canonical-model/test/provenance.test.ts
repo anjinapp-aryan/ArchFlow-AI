@@ -89,12 +89,12 @@ describe("provenance (minor 5)", () => {
     expect(validateCanonical(badLine).ok).toBe(false);
   });
 
-  it("a minor-4 document migrates to minor 5 with its content unchanged", () => {
+  it("a minor-4 document migrates to the current minor (6) with its content unchanged", () => {
     const d = { ...base(), schemaMinor: 4 };
     const v = parseCanonical(d);
     expect(v.ok).toBe(true);
     if (v.ok) {
-      expect(v.value.schemaMinor).toBe(5);
+      expect(v.value.schemaMinor).toBe(6);
       expect(v.value.diagram).toEqual(validateCanonical({ ...d, schemaMinor: 5 }).value!.diagram);
     }
   });

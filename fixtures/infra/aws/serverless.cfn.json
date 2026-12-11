@@ -1,0 +1,119 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Self-authored fixture: API Gateway, Lambda in a private subnet, SQS, SNS, DynamoDB, ElastiCache",
+  "Resources": {
+    "Vpc": {
+      "Type": "AWS::EC2::VPC",
+      "Properties": { "CidrBlock": "10.40.0.0/16" }
+    },
+    "PrivateA": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": { "Ref": "Vpc" },
+        "CidrBlock": "10.40.1.0/24",
+        "AvailabilityZone": "us-east-1a"
+      }
+    },
+    "IsolatedRoutes": {
+      "Type": "AWS::EC2::RouteTable",
+      "Properties": { "VpcId": { "Ref": "Vpc" } }
+    },
+    "PrivateAAssoc": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": { "SubnetId": { "Ref": "PrivateA" }, "RouteTableId": { "Ref": "IsolatedRoutes" } }
+    },
+    "FnSg": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": { "GroupDescription": "fn", "VpcId": { "Ref": "Vpc" } }
+    },
+    "Api": {
+      "Type": "AWS::ApiGateway::RestApi",
+      "Properties": { "Name": "orders-api" }
+    },
+    "OrdersMethod": {
+      "Type": "AWS::ApiGateway::Method",
+      "Properties": {
+        "RestApiId": { "Ref": "Api" },
+        "HttpMethod": "POST",
+        "ResourceId": { "Fn::GetAtt": ["Api", "RootResourceId"] },
+        "Integration": {
+          "Type": "AWS_PROXY",
+          "IntegrationHttpMethod": "POST",
+          "Uri": { "Fn::Sub": "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Handler.Arn}/invocations" }
+        }
+      }
+    },
+    "HandlerRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": { "AssumeRolePolicyDocument": { "Version": "2012-10-17", "Statement": [] } }
+    },
+    "Handler": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": "orders-handler",
+        "Runtime": "nodejs22.x",
+        "Handler": "index.handler",
+        "Role": { "Fn::GetAtt": ["HandlerRole", "Arn"] },
+        "VpcConfig": {
+          "SubnetIds": [{ "Ref": "PrivateA" }],
+          "SecurityGroupIds": [{ "Ref": "FnSg" }]
+        },
+        "Environment": {
+          "Variables": {
+            "TABLE": { "Ref": "Orders" },
+            "TOPIC": { "Ref": "Events" },
+            "CACHE": { "Fn::GetAtt": ["Cache", "RedisEndpoint.Address"] }
+          }
+        }
+      }
+    },
+    "Orders": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "TableName": "orders",
+        "BillingMode": "PAY_PER_REQUEST",
+        "PointInTimeRecoverySpecification": { "PointInTimeRecoveryEnabled": true }
+      }
+    },
+    "CacheSubnets": {
+      "Type": "AWS::ElastiCache::SubnetGroup",
+      "Properties": { "Description": "cache", "SubnetIds": [{ "Ref": "PrivateA" }] }
+    },
+    "Cache": {
+      "Type": "AWS::ElastiCache::CacheCluster",
+      "Properties": {
+        "Engine": "redis",
+        "CacheNodeType": "cache.t3.micro",
+        "NumCacheNodes": 1,
+        "CacheSubnetGroupName": { "Ref": "CacheSubnets" }
+      }
+    },
+    "Events": {
+      "Type": "AWS::SNS::Topic",
+      "Properties": { "TopicName": "order-events" }
+    },
+    "Work": {
+      "Type": "AWS::SQS::Queue",
+      "Properties": { "QueueName": "order-work" }
+    },
+    "WorkSubscription": {
+      "Type": "AWS::SNS::Subscription",
+      "Properties": {
+        "TopicArn": { "Ref": "Events" },
+        "Protocol": "sqs",
+        "Endpoint": { "Fn::GetAtt": ["Work", "Arn"] }
+      }
+    },
+    "Worker": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": { "FunctionName": "order-worker", "Runtime": "python3.13", "Handler": "app.handler" }
+    },
+    "WorkerSource": {
+      "Type": "AWS::Lambda::EventSourceMapping",
+      "Properties": {
+        "FunctionName": { "Ref": "Worker" },
+        "EventSourceArn": { "Fn::GetAtt": ["Work", "Arn"] }
+      }
+    }
+  }
+}

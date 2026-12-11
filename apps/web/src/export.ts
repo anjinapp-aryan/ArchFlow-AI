@@ -2,8 +2,15 @@ import { ArrayBufferTarget as WebmTarget, Muxer as WebmMuxer } from "webm-muxer"
 import { ArrayBufferTarget as Mp4Target, Muxer as Mp4Muxer } from "mp4-muxer";
 import { paintFrame, type BrowserText, type EngineHost } from "@archflow/engine-host";
 import type { CameraPlan, EndingSummary, LabelBoost } from "@archflow/renderer-adapter";
-import { cameraFrameBounds, heldNotes, labelScaler } from "./framing.ts";
+import { cameraFrameBounds, contentBounds, heldNotes, labelScaler } from "./framing.ts";
 import type { Timeline } from "./overlay.ts";
+import {
+  awsMode,
+  awsUnderlay,
+  paintAwsOverlay,
+  type AwsScene,
+  type AwsStyleChoice,
+} from "./aws-render.ts";
 
 /**
  * Video export on the user's device. Frames are rendered directly from the engine (no screen
@@ -29,6 +36,9 @@ export interface ExportRequest {
   labels?: readonly LabelBoost[];
   /** Story mode: the video follows the story, as playback does. */
   timeline?: Timeline;
+  /** AWS containers, icons and step badges (as in playback). */
+  aws?: AwsScene;
+  awsStyle?: AwsStyleChoice;
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
 }
@@ -172,6 +182,7 @@ export async function exportVideo(req: ExportRequest): Promise<Blob> {
   const canvas = new OffscreenCanvas(width, height);
   const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) throw new Error("Canvas 2D is not available for export.");
+  await req.aws?.ready;
 
   let muxer: WebmMuxer<WebmTarget> | Mp4Muxer<Mp4Target>;
   let target: WebmTarget | Mp4Target;
@@ -219,12 +230,17 @@ export async function exportVideo(req: ExportRequest): Promise<Blob> {
   const frameUs = 1_000_000 / fps;
   const durationMs = req.timeline?.durationMs ?? info.durationMs;
   const total = exportFrameCount(durationMs, fps);
+  const content = contentBounds(info.bounds, req.aws);
+  const background = info.background || "#0a111f";
+  const mode = awsMode(background, req.awsStyle);
+  const underlay = awsUnderlay(req.aws, mode);
   const framing = {
     width,
     height,
-    bounds: info.bounds,
-    background: info.background || "#0a111f",
+    bounds: content,
+    background,
     ...(req.hiddenMarkers ? { hiddenMarkers: req.hiddenMarkers } : {}),
+    ...(underlay ? { underlay } : {}),
   };
   const labelScale = labelScaler(req.labels ?? []);
   try {
@@ -233,10 +249,11 @@ export async function exportVideo(req: ExportRequest): Promise<Blob> {
       if (failure) throw failure;
       const t = exportFrameTime(i, durationMs, fps);
       const at = req.timeline?.scenarioTime(t) ?? t;
-      const bounds = cameraFrameBounds(info.bounds, req.camera, t);
+      const bounds = cameraFrameBounds(content, req.camera, t);
+      const list = engine.frame(at);
       paintFrame(
         ctx,
-        engine.frame(at),
+        list,
         {
           ...framing,
           bounds,
@@ -245,6 +262,7 @@ export async function exportVideo(req: ExportRequest): Promise<Blob> {
         },
         text,
       );
+      if (req.aws) paintAwsOverlay(ctx, { width, height, bounds }, req.aws, list, at, mode, background);
       req.timeline?.overlay(ctx, { width, height, bounds }, t);
       const frame = new VideoFrame(canvas, {
         timestamp: Math.round(i * frameUs),

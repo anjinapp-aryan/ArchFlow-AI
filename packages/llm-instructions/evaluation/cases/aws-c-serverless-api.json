@@ -1,0 +1,68 @@
+{
+  "id": "aws-c-serverless-api",
+  "version": "1.0.0",
+  "question": "How does an AWS serverless API with API Gateway and Lambda store a new order?",
+  "expect": {
+    "domains": ["aws"],
+    "roles": {
+      "client": ["client", "user", "browser", "mobile"],
+      "api": ["api gateway"],
+      "fn": ["lambda", "function"],
+      "table": ["dynamodb", "table", "database"]
+    },
+    "requiredRoles": ["client", "api", "fn", "table"],
+    "closed": true,
+    "scenarios": [
+      {
+        "name": ["create", "order"],
+        "steps": [
+          { "from": "client", "to": "api", "kind": ["request"], "label": ["post"] },
+          { "from": "api", "to": "fn", "kind": ["request"] },
+          { "from": "fn", "to": "table", "kind": ["request"], "label": ["putitem"] },
+          { "from": "table", "to": "fn", "kind": ["response"] },
+          { "from": "fn", "to": "api", "kind": ["response"] },
+          { "from": "api", "to": "client", "kind": ["response"], "label": ["201"] }
+        ]
+      }
+    ]
+  },
+  "reference": {
+    "title": "Serverless Order API",
+    "request": "POST /orders",
+    "scenarios": [
+      {
+        "name": "Create order",
+        "steps": [
+          { "from": "Client", "to": "API Gateway", "kind": "request", "label": "POST /orders" },
+          {
+            "from": "API Gateway",
+            "to": "Create Order Lambda",
+            "kind": "request",
+            "label": "invoke with order JSON"
+          },
+          {
+            "from": "Create Order Lambda",
+            "to": "Orders DynamoDB Table",
+            "kind": "request",
+            "label": "PutItem order 42"
+          },
+          {
+            "from": "Orders DynamoDB Table",
+            "to": "Create Order Lambda",
+            "kind": "response",
+            "label": "PutItem OK"
+          },
+          {
+            "from": "Create Order Lambda",
+            "to": "API Gateway",
+            "kind": "response",
+            "label": "statusCode 201"
+          },
+          { "from": "API Gateway", "to": "Client", "kind": "response", "label": "HTTP 201 Created" }
+        ],
+        "failures": []
+      }
+    ],
+    "monitors": []
+  }
+}

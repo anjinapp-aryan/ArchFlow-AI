@@ -5,6 +5,7 @@ import {
   type CanonicalEdge,
   type CanonicalGroup,
   type CanonicalNode,
+  type GroupKind,
   type Provenance,
 } from "@archflow/canonical-model";
 import { applyRoutes, layoutGraph, type LayoutResult, type RankDir } from "../layout.ts";
@@ -36,7 +37,7 @@ import { IdMapper, Issues, emptyDocument, finish, fitLabel, type ImportResult } 
  * - `ports`: comma-separated port list. `image`, `engine`, `instance_type`, `version`, ...: free.
  * - `op:<METHOD> <path>` (OpenAPI only): one entry per operation, value = summary or operationId.
  */
-export type InfraFormat = "terraform" | "kubernetes" | "compose" | "openapi";
+export type InfraFormat = "terraform" | "kubernetes" | "compose" | "openapi" | "cloudformation";
 
 export interface SpecNode {
   /** Source identity, unique within the spec (e.g. `aws_lb.web`). Also the default `provenance.ref`. */
@@ -46,6 +47,8 @@ export interface SpecNode {
   kind: CanonicalNode["kind"];
   /** Key of a `SpecGroup` (namespace, VPC, module, network, tag). */
   group?: string;
+  /** Typed service id from the AWS catalogue (e.g. `aws.rds`), canonical minor 6. */
+  service?: string;
   provenance: Provenance;
 }
 
@@ -63,6 +66,8 @@ export interface SpecGroup {
   key: string;
   label: string;
   parent?: string;
+  /** Typed container kind (e.g. `aws.vpc`, `aws.subnet.private`), canonical minor 6. */
+  kind?: GroupKind;
 }
 
 export interface ArchitectureSpec {
@@ -203,7 +208,7 @@ export function buildArchitecture(spec: ArchitectureSpec, issues: Issues): Impor
     }
     const id = groupIds.assign(`g_${g.key}`);
     groupKey.set(g.key, id);
-    groups.push({ id, label: fitLabel(g.label, issues, g.key) });
+    groups.push({ id, label: fitLabel(g.label, issues, g.key), ...(g.kind ? { kind: g.kind } : {}) });
   }
   for (const g of spec.groups ?? []) {
     const id = groupKey.get(g.key);
@@ -245,6 +250,7 @@ export function buildArchitecture(spec: ArchitectureSpec, issues: Issues): Impor
       provenance: cleanProvenance(n.provenance),
     };
     if (n.subtitle) node.subtitle = fitLabel(n.subtitle, issues, n.key);
+    if (n.service) node.service = n.service;
     const gid = n.group !== undefined ? groupKey.get(n.group) : undefined;
     if (gid) node.groupId = gid;
     nodes.push(node);

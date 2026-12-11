@@ -1,10 +1,11 @@
 // Single entry point of the importers. Diagram formats (draw.io, Mermaid, PlantUML) live in
-// diagrams.ts, infrastructure formats (Terraform, Kubernetes, Docker Compose, OpenAPI) in
+// diagrams.ts, infrastructure formats (Terraform, CloudFormation, Kubernetes, Docker Compose, OpenAPI) in
 // infra/; two files so that each family's browser bundle size can be measured on its own.
 import type { ImportOptions, ImportResult } from "./common.ts";
 import { detectDiagramFormat, importDiagramFormat, type DiagramFormat } from "./diagrams.ts";
 import {
   detectInfraFormat,
+  importCloudFormation,
   importCompose,
   importKubernetes,
   importOpenApi,
@@ -41,5 +42,6 @@ export async function importDiagram(
   if (format === "kubernetes") return importKubernetes(text, options);
   if (format === "compose") return importCompose(text, options);
   if (format === "openapi") return importOpenApi(text, options);
+  if (format === "cloudformation") return importCloudFormation(text, options);
   return importDiagramFormat(text, format, options);
 }

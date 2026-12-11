@@ -1,0 +1,93 @@
+{
+  "schema": 1,
+  "description": "Machine-readable inventory of third-party assets and ported data that are not npm packages. Checked by scripts/check-assets.mjs (unit test packages/aws-architecture/test/assets.test.ts): every file under assets/ must be covered by a folder digest or a file hash below.",
+  "assets": [
+    {
+      "id": "aws-architecture-icons",
+      "name": "AWS Architecture Icons",
+      "kind": "image-assets",
+      "owner": "Amazon Web Services, Inc.",
+      "release": "AWS Architecture Icons Release 24-2026.07.31",
+      "sourcePage": "https://aws.amazon.com/architecture/icons/",
+      "sourceUrl": "https://d1.awsstatic.com/onedam/marketing-channels/website/public/shared/architecture-icon-release/Icon-package_07312026.5846e92413caa21490223536cc97f1269e44fa92.zip",
+      "packageSha256": "d2d166c453526471749d520e0db022c459abef759d2946cf2dd1d1c992dc6526",
+      "packageBytes": 13988918,
+      "retrieved": "2026-12-11",
+      "modified": false,
+      "license": "NONE (no licence file in the package; not an SPDX licence)",
+      "terms": [
+        "https://aws.amazon.com/architecture/icons/",
+        "https://aws.amazon.com/trademark-guidelines/",
+        "https://aws.amazon.com/terms/"
+      ],
+      "permission": "We allow customers and partners to use these toolkits and assets to create architecture diagrams.",
+      "conflictingTerms": "AWS Site Terms licence: \"This license does not include any resale or commercial use of the AWS Site or its contents.\" (Site Terms last updated 2025-06-04) (quoted as \"does not include any resale or commercial use\").",
+      "attribution": "Amazon Web Services, AWS, the Powered by AWS logo, and the AWS icons are trademarks of Amazon.com, Inc. or its affiliates.",
+      "usageConstraints": [
+        "Use unmodified: no recolour, crop, flip, rotate, reshape or resize out of aspect ratio",
+        "Use current icons only; replace when AWS publishes a newer release",
+        "Always use 'AWS' or 'Amazon' with the service name (official names)",
+        "Do not use in ArchFlow branding or product names; no implied AWS endorsement or partnership",
+        "AWS logo variant of the AWS Cloud group icon is not vendored (regional and trademark restrictions)"
+      ],
+      "status": "bundled — commercial redistribution permission UNRESOLVED, gates production shipping",
+      "shippedIn": [
+        "packages/aws-architecture/src/icon-data.generated.json (embeds the SVG text; bundled into apps/web when the package is imported)"
+      ],
+      "documentation": "docs/architecture/AWS_ICONS.md",
+      "coverage": [
+        {
+          "type": "folder",
+          "path": "assets/aws-architecture-icons/Release-24-2026.07.31",
+          "fileCount": 144,
+          "folderSha256": "e5775f39294a883a41cbec77e4ca00279585c31b4c00ac93b6d34264dbf8d02b"
+        },
+        {
+          "type": "file",
+          "path": "assets/aws-architecture-icons/README.md",
+          "owner": "ArchFlow AI (provenance notes, MIT)",
+          "sha256": "729c7159516838d306cf4d3cf0e4b018e75c6d4dbc437c7590cc5f387746e065"
+        }
+      ]
+    },
+    {
+      "id": "awslabs-diagram-as-code-definitions",
+      "name": "awslabs/diagram-as-code AWS resource definitions (data port)",
+      "kind": "ported-data",
+      "owner": "Amazon.com, Inc. or its affiliates",
+      "sourceUrl": "https://github.com/awslabs/diagram-as-code/blob/8df0cb8d139d8a148c992a940492f678d242416a/definitions/definition-for-aws-icons-light.yaml",
+      "revision": "8df0cb8d139d8a148c992a940492f678d242416a",
+      "sourceSha256": "5a05203be14a194f1b00481eb83ebb02f46c99ca6ace25e446640d0da85a3f7a",
+      "retrieved": "2026-12-11",
+      "license": "Apache-2.0",
+      "licenseText": "scripts/license-sources/diagram-as-code-8df0cb8d-LICENSE.txt",
+      "noticeText": "scripts/license-sources/diagram-as-code-8df0cb8d-NOTICE.txt",
+      "notice": "Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.",
+      "usedIn": [
+        "packages/aws-architecture/src/catalog.ts"
+      ],
+      "what": "CloudFormation resource type names cross-checked and re-keyed to ArchFlow service ids (data only, verified row by row); no code or icon references taken.",
+      "modified": true,
+      "status": "ported with attribution (THIRD_PARTY_NOTICES.md)"
+    },
+    {
+      "id": "dataengileb-diagramon-iac-catalog",
+      "name": "dataengileb/diagramon IaC catalogue (data port)",
+      "kind": "ported-data",
+      "owner": "Diagramon contributors",
+      "sourceUrl": "https://github.com/dataengileb/diagramon/blob/456599a07142d55e910b5242b4951fd8c9cf5de7/src/iac.js",
+      "revision": "456599a07142d55e910b5242b4951fd8c9cf5de7",
+      "sourceSha256": "175c8138411e8db070ec83a4d051609c5c1a63ab9b64ef0464b3bc58f0eb7ad3",
+      "retrieved": "2026-12-11",
+      "license": "MIT",
+      "licenseText": "scripts/license-sources/diagramon-456599a0-LICENSE.txt",
+      "notice": "Copyright (c) 2026 Diagramon contributors",
+      "usedIn": [
+        "packages/aws-architecture/src/catalog.ts"
+      ],
+      "what": "Terraform-to-CloudFormation resource type pairs of the AWS rows of CATALOG, verified row by row; rows judged wrong were dropped; no code, icons or other content taken.",
+      "modified": true,
+      "status": "ported with attribution (THIRD_PARTY_NOTICES.md)"
+    }
+  ]
+}

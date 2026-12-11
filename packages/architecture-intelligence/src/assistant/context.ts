@@ -56,6 +56,7 @@ export function buildAssistantContext(
   const d = doc.diagram;
   const nodeById = new Map(d.nodes.map((n) => [n.id, n]));
   const edgeById = new Map(d.edges.map((e) => [e.id, e]));
+  const groupById = new Map(d.groups.map((g) => [g.id, g]));
   const selCompId =
     opts.selected?.componentId !== undefined && nodeById.has(opts.selected.componentId)
       ? opts.selected.componentId
@@ -125,6 +126,14 @@ export function buildAssistantContext(
       .filter((e) => ids.has(e.from) && ids.has(e.to))
       .slice(0, ASSISTANT_CONTEXT_LIMITS.maxRelationships);
     const usedGroups = new Set(nodes.map((n) => n.groupId).filter((g) => g !== undefined));
+    // typed (AWS) containers: their ancestors too, so the model sees Region > VPC > AZ > subnet
+    for (const id of [...usedGroups])
+      for (let g = groupById.get(id); g?.kind !== undefined && g.parentId !== undefined;) {
+        const p = groupById.get(g.parentId);
+        if (!p || usedGroups.has(p.id)) break;
+        usedGroups.add(p.id);
+        g = p;
+      }
     const ctx: AssistantContext = {
       documentName: text(d.name, 200),
       fingerprint: documentFingerprint(doc),
@@ -136,6 +145,7 @@ export function buildAssistantContext(
           kind: n.kind,
           ...(tech ? { technology: tech } : {}),
           ...(n.groupId !== undefined ? { boundaryId: n.groupId } : {}),
+          ...(n.service !== undefined ? { service: n.service } : {}),
         };
       }),
       relationships: edges.map((e) => ({
@@ -148,7 +158,14 @@ export function buildAssistantContext(
       boundaries: d.groups
         .filter((g) => usedGroups.has(g.id))
         .slice(0, 50)
-        .map((g) => ({ id: g.id, label: text(g.label, 200) })),
+        .map((g) => ({
+          id: g.id,
+          label: text(g.label, 200),
+          ...(g.kind !== undefined ? { kind: g.kind } : {}),
+          ...(g.kind !== undefined && g.parentId !== undefined && groupById.has(g.parentId)
+            ? { parentId: g.parentId }
+            : {}),
+        })),
     };
     const sel: { componentId?: string; relationshipId?: string } = {};
     if (selCompId && ids.has(selCompId)) sel.componentId = selCompId;

@@ -19,7 +19,7 @@ import {
   type ImportOptions,
   type ImportResult,
 } from "./common.ts";
-import { inferImportedKind, kindFromIcon, parseKindName } from "./kinds.ts";
+import { inferImportedKind, kindFromIcon, parseKindName, serviceFromIcon } from "./kinds.ts";
 import { drawioAnchor } from "./drawio-anchors.ts";
 import { XmlError, childrenNamed, firstChild, parseXml, type XmlElement } from "./xml.ts";
 
@@ -445,6 +445,7 @@ export async function importDrawio(
     }
     const group = c.parent !== undefined ? canonicalGroupOf(byId.get(c.parent)) : undefined;
     const label = labelOf(c);
+    const service = serviceFromIcon(c.style);
     nodes.push({
       id: nodeIds.assign(c.id),
       label,
@@ -454,6 +455,7 @@ export async function importDrawio(
       w: Math.min(w, 2000),
       h: Math.min(h, 2000),
       ...(group !== undefined ? { groupId: group } : {}),
+      ...(service ? { service } : {}),
     });
     reportAttrs(c, "shape");
   }

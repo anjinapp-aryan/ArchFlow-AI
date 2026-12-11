@@ -25,3 +25,6 @@ AGENTS.md
 
 # Claude Code project skills and settings
 .claude
+
+# generated AWS icon manifest (embeds the unmodified official SVG text)
+packages/aws-architecture/src/icon-data.generated.json

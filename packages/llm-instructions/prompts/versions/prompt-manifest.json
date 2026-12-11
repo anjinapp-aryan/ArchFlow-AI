@@ -1,5 +1,5 @@
 {
-  "promptVersion": "1.6.0",
+  "promptVersion": "1.7.0",
   "outputSchema": "archflow.instructions/2",
   "generation": {
     "temperature": 0,
@@ -65,6 +65,12 @@
     }
   },
   "history": [
+    {
+      "promptVersion": "1.7.0",
+      "date": "2026-12-11",
+      "outputSchema": "archflow.instructions/2",
+      "notes": "AWS architecture guidance for the assistant (assistant/aws-architecture.md 1.0.0): selected by AWS keywords or an AWS diagram context for the requirements, architecture, alternatives and change workflows. Valid AWS canonical data only (never SVG, code or free-form diagrams); Cloud > Region > VPC > Availability Zone > public/private/isolated subnet hierarchy; catalogue service ids and container kinds injected at compose time; Multi-AZ, Auto Scaling, load balancing, RDS Multi-AZ and serverless patterns; forbidden placements; explicit assumptions and missing requirements. Optional proposal fields kind, service, config and step within archflow.architecture/1 and archflow.change/1. Existing prompt files unchanged."
+    },
     {
       "promptVersion": "1.6.0",
       "date": "2026-12-09",
@@ -192,6 +198,10 @@
       "assistant/grounding-rules.md"
     ],
     "files": {
+      "assistant/aws-architecture.md": {
+        "version": "1.0.0",
+        "sha256": "f2099fd936a5f4007a0bcf8f51c6d169b1d6c09eb1b211ba1af6baf87c3c8312"
+      },
       "assistant/grounding-rules.md": {
         "version": "1.0.0",
         "sha256": "ab67957335db1108cdcdb4ef52a32fc50be501708265b0ffc80fa9024b36fb38"

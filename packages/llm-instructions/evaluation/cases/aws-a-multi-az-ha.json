@@ -1,0 +1,82 @@
+{
+  "id": "aws-a-multi-az-ha",
+  "version": "1.0.0",
+  "question": "How does Elastic Load Balancing spread requests across EC2 Auto Scaling groups in two Availability Zones on AWS?",
+  "expect": {
+    "domains": ["aws"],
+    "roles": {
+      "client": ["user", "users", "client", "browser"],
+      "elb": ["elb", "load balancer", "elastic load balancing"],
+      "ec2": ["ec2", "instance", "app server", "web server"]
+    },
+    "requiredRoles": ["client", "elb", "ec2"],
+    "closed": true,
+    "scenarios": [
+      {
+        "name": ["az a", "zone a"],
+        "steps": [
+          { "from": "client", "to": "elb", "kind": ["request"] },
+          { "from": "elb", "to": "ec2", "kind": ["request"] },
+          { "from": "ec2", "to": "elb", "kind": ["response"] },
+          { "from": "elb", "to": "client", "kind": ["response"] }
+        ]
+      },
+      {
+        "name": ["az b", "zone b"],
+        "steps": [
+          { "from": "client", "to": "elb", "kind": ["request"] },
+          { "from": "elb", "to": "ec2", "kind": ["request"] },
+          { "from": "ec2", "to": "elb", "kind": ["response"] },
+          { "from": "elb", "to": "client", "kind": ["response"] }
+        ]
+      }
+    ]
+  },
+  "reference": {
+    "title": "Load Balancing Across Two Availability Zones",
+    "request": "GET /",
+    "scenarios": [
+      {
+        "name": "Request served in AZ A",
+        "steps": [
+          { "from": "Users", "to": "Load Balancer", "kind": "request", "label": "HTTPS GET /" },
+          {
+            "from": "Load Balancer",
+            "to": "EC2 Instance AZ A",
+            "kind": "request",
+            "label": "HTTP GET / to healthy target"
+          },
+          {
+            "from": "EC2 Instance AZ A",
+            "to": "Load Balancer",
+            "kind": "response",
+            "label": "HTTP 200 page"
+          },
+          { "from": "Load Balancer", "to": "Users", "kind": "response", "label": "HTTP 200 page" }
+        ],
+        "failures": []
+      },
+      {
+        "name": "Request served in AZ B",
+        "steps": [
+          { "from": "Users", "to": "Load Balancer", "kind": "request", "label": "HTTPS GET /" },
+          {
+            "from": "Load Balancer",
+            "to": "EC2 Instance AZ B",
+            "kind": "request",
+            "label": "HTTP GET / to healthy target"
+          },
+          {
+            "from": "EC2 Instance AZ B",
+            "to": "Load Balancer",
+            "kind": "response",
+            "label": "HTTP 200 page"
+          },
+          { "from": "Load Balancer", "to": "Users", "kind": "response", "label": "HTTP 200 page" }
+        ],
+        "failures": []
+      }
+    ],
+    "monitors": []
+  }
+}

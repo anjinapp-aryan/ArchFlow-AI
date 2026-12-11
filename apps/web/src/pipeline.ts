@@ -1,4 +1,5 @@
 import { parseCanonical, type CanonicalDocument } from "@archflow/canonical-model";
+import { layoutAws, validateAwsHierarchy } from "@archflow/aws-architecture";
 import {
   detectInfraFormat,
   importCompose,
@@ -13,11 +14,13 @@ import {
   type ImportResult,
 } from "@archflow/diagram-importers";
 import {
+  hasTypedContent,
   serializeEngineDocument,
   toEngineDocument,
   type ThemeId,
   type TitleMeasurer,
 } from "@archflow/renderer-adapter";
+import { serviceSurfaces, type AwsStyleChoice } from "./aws-render.ts";
 import {
   parseDescription,
   synthesizeScenario,
@@ -192,6 +195,14 @@ export async function prepare(
     diagram = r.document;
   }
 
+  // AWS diagrams: reference layout when frames or positions are missing, then hierarchy checks
+  if (hasTypedContent(diagram)) {
+    const a = prepareAws(diagram);
+    issues.push(...a.issues.filter((i) => i.level !== "error"));
+    if (!a.ok) return { ok: false, issues: [...a.issues.filter((i) => i.level === "error"), ...issues] };
+    diagram = a.document;
+  }
+
   let document = diagram;
   let scenarioOrigin: Prepared["scenarioOrigin"] = "source";
   const hasScenario = (diagram.scenario?.events.length ?? 0) > 0;
@@ -213,7 +224,7 @@ export async function prepare(
   const a = toEngineDocument(document, {
     groups: "flatten",
     ...(measureTitle ? { measureTitle } : {}),
-    ...styleOptions(style),
+    ...styleOptions(style, document),
   });
   if (!a.ok) return { ok: false, issues: [...issues, ...a.errors.map(err)] };
   issues.push(...a.warnings.filter((w) => w.code !== "info.flow_ids_not_rendered").map(warn));
@@ -226,6 +237,47 @@ export async function prepare(
     issues,
     sourceOptions,
   };
+}
+
+/**
+ * Does an AWS document still need its reference layout? Yes when a typed container has no
+ * frame, or when service components sit on top of each other (positions never laid out).
+ */
+export function needsAwsLayout(doc: CanonicalDocument): boolean {
+  if (doc.diagram.groups.some((g) => g.kind !== undefined && g.frame === undefined)) return true;
+  const services = doc.diagram.nodes.filter((n) => n.service !== undefined);
+  for (let i = 0; i < services.length; i++)
+    for (let j = i + 1; j < services.length; j++) {
+      const a = services[i]!;
+      const b = services[j]!;
+      const ix = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      const iy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      if (ix > 0 && iy > 0 && ix * iy > 0.5 * Math.min(a.w * a.h, b.w * b.h)) return true;
+    }
+  return false;
+}
+
+/**
+ * AWS step of the pipeline (pure): `layoutAws` when needed, then `validateAwsHierarchy`. Errors
+ * block rendering like any other error; warnings are shown with the others.
+ */
+export function prepareAws(
+  doc: CanonicalDocument,
+): { ok: boolean; document: CanonicalDocument; issues: Issue[]; laidOut: boolean } {
+  const laidOut = needsAwsLayout(doc);
+  const document = laidOut ? layoutAws(doc) : doc;
+  const v = validateAwsHierarchy(document);
+  const issues: Issue[] = [
+    ...v.errors.map((e) => err(e)),
+    ...v.warnings.map((w) => ({ level: "warning" as const, code: w.code, message: w.message, source: w.path })),
+  ];
+  if (laidOut)
+    issues.push({
+      level: "info",
+      code: "info.aws_layout",
+      message: "AWS reference layout applied: containers and components were positioned automatically",
+    });
+  return { ok: v.errors.length === 0, document, issues, laidOut };
 }
 
 /** Run the infrastructure importer of `kind` (several Terraform files when the text has markers). */
@@ -281,10 +333,20 @@ export function callPairs(doc: CanonicalDocument): { from: string; to: string; l
 export interface RenderStyle {
   theme?: ThemeId;
   dimInactive?: boolean;
+  /** AWS look (containers, icon labels): follow the theme ("auto", default), light or dark. */
+  awsStyle?: AwsStyleChoice;
 }
-const styleOptions = (s: RenderStyle): { theme?: ThemeId; dimInactive?: boolean } => ({
+const styleOptions = (
+  s: RenderStyle,
+  doc: CanonicalDocument,
+): {
+  theme?: ThemeId;
+  dimInactive?: boolean;
+  serviceSurface?: (nodeId: string, background: string) => string | undefined;
+} => ({
   ...(s.theme ? { theme: s.theme } : {}),
   ...(s.dimInactive ? { dimInactive: true } : {}),
+  ...(hasTypedContent(doc) ? { serviceSurface: serviceSurfaces(doc, s.awsStyle) } : {}),
 });
 
 /** Engine document for an already prepared canonical document in another style. */
@@ -295,7 +357,7 @@ export function restyled(
 ): { ok: true; engineJson: string } | { ok: false; issues: Issue[] } {
   const a = toEngineDocument(document, {
     groups: "flatten",
-    ...styleOptions(style),
+    ...styleOptions(style, document),
     ...(measureTitle ? { measureTitle } : {}),
   });
   if (!a.ok) return { ok: false, issues: a.errors.map(err) };

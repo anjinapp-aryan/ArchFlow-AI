@@ -8,6 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@archflow/aws-architecture": "0.1.0",
     "@archflow/canonical-model": "0.1.0",
     "@archflow/diagram-importers": "0.1.0"
   }

@@ -7,6 +7,7 @@ export {
   inferKind,
   kindFromIcon,
   parseKindName,
+  serviceFromIcon,
   type ImportedKindInference,
 } from "./kinds.ts";
 export { importMermaid } from "./mermaid.ts";

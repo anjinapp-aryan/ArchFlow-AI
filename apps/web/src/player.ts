@@ -19,8 +19,24 @@ import {
   type CameraPlan,
   type TitleMeasurer,
 } from "@archflow/renderer-adapter";
-import { aspectKey, cameraFrameBounds, heldNotes, labelScaler } from "./framing.ts";
+import {
+  aspectKey,
+  cameraFrameBounds,
+  contentBounds,
+  heldNotes,
+  labelScaler,
+} from "./framing.ts";
 import { drawOutlines, storyTimeline, type Timeline } from "./overlay.ts";
+import {
+  awsMode,
+  awsUnderlay,
+  canvasMeasure,
+  createAwsScene,
+  paintAwsOverlay,
+  type AwsScene,
+  type AwsStyleChoice,
+  type TextMeasure,
+} from "./aws-render.ts";
 
 /**
  * Interactive player: our own clock drives the WASM engine and our painter draws each frame,
@@ -41,6 +57,7 @@ export class Player {
     readonly engine: EngineHost,
     readonly text: BrowserText,
     private readonly canvas: HTMLCanvasElement,
+    private readonly awsMeasure: TextMeasure,
   ) {
     const redraw = (): void => this.requestRender();
     new ResizeObserver(redraw).observe(canvas);
@@ -59,7 +76,7 @@ export class Player {
     if (!measure) throw new Error("Canvas 2D is not available in this browser.");
     const text = new BrowserText(measure);
     const engine = await EngineHost.create(factory, text.measure);
-    return new Player(engine, text, canvas);
+    return new Player(engine, text, canvas, canvasMeasure(measure));
   }
 
   /** Bold title width at `fontPx`, measured exactly as the painter draws titles. */
@@ -79,6 +96,7 @@ export class Player {
     this.durationMs = r.info.durationMs;
     this.hiddenMarkers = portMarkerKeys(engineJson);
     this.cameraDoc = undefined;
+    this.aws = undefined;
     this.plan = undefined;
     this.highlight = undefined;
     this.layer = undefined;
@@ -178,6 +196,15 @@ export class Player {
   /** The canonical document of the loaded animation: the camera plans from it. */
   setCameraDocument(doc: CanonicalDocument): void {
     this.cameraDoc = doc;
+    // AWS containers, icons and badges (undefined for other diagrams): painted once icons are ready
+    const aws = createAwsScene(doc, this.awsMeasure);
+    this.aws = aws;
+    void aws?.ready.then(() => {
+      if (this.aws === aws) {
+        this.plan = undefined;
+        this.requestRender();
+      }
+    });
     this.summary = endingSummary(doc);
     this.labels = labelBoosts(doc);
     this.scaler = undefined;
@@ -200,15 +227,16 @@ export class Player {
   cameraPlanFor(width: number, height: number): CameraPlan | undefined {
     const info = this.engine.loaded;
     if (!info || !this.cameraDoc) return undefined;
-    const key = `${aspectKey(width, height)}|${info.bounds.join(",")}|${JSON.stringify(this.cameraOptions)}`;
+    const content = this.contentBounds()!;
+    const key = `${aspectKey(width, height)}|${content.join(",")}|${JSON.stringify(this.cameraOptions)}`;
     if (this.plan?.key !== key)
       this.plan = {
         key,
         plan: this.story
-          ? storyCameraPlan(this.cameraDoc, this.story, info.bounds, width / Math.max(1, height))
+          ? storyCameraPlan(this.cameraDoc, this.story, content, width / Math.max(1, height))
           : planCamera(
               this.cameraDoc,
-              info.bounds,
+              content,
               width / Math.max(1, height),
               info.durationMs,
               this.cameraOptions,
@@ -228,6 +256,24 @@ export class Player {
     if (this.zoom > 1 || !this.auto) return this.viewBounds(b);
     const p = this.cameraPlanFor(this.canvas.clientWidth || 16, this.canvas.clientHeight || 9);
     return cameraFrameBounds(b, p, this.t);
+  }
+
+  // --- AWS layers (containers under the frame; icons, labels and step badges over it) ----------
+  /** Typed AWS content of the loaded animation (also drawn by video and image export). */
+  aws: AwsScene | undefined;
+  /** AWS look: "auto" follows the animation theme's background. */
+  awsStyle: AwsStyleChoice = "auto";
+
+  /** World rectangle of everything drawn: the engine's content and ArchFlow's AWS layers. */
+  contentBounds(): Bounds | undefined {
+    const info = this.engine.loaded;
+    if (!info) return undefined;
+    return contentBounds(info.bounds, this.aws);
+  }
+
+  setAwsStyle(choice: AwsStyleChoice): void {
+    this.awsStyle = choice;
+    this.requestRender();
   }
 
   // --- view: manual zoom and pan (playback only) ----------------------------------------------
@@ -254,7 +300,7 @@ export class Player {
   toWorld(px: number, py: number): { x: number; y: number } | undefined {
     const info = this.engine.loaded;
     if (!info) return undefined;
-    const [bx, by, bw, bh] = this.currentBounds(info.bounds);
+    const [bx, by, bw, bh] = this.currentBounds(this.contentBounds()!);
     const cw = this.canvas.clientWidth;
     const ch = this.canvas.clientHeight;
     const k = Math.min(cw / bw, ch / bh);
@@ -297,7 +343,7 @@ export class Player {
   focusOn(r: { x: number; y: number; w: number; h: number }): void {
     const info = this.engine.loaded;
     if (!info) return;
-    const b = info.bounds;
+    const b = this.contentBounds()!;
     const pad = 60;
     const cw = this.canvas.clientWidth || 16;
     const ch = this.canvas.clientHeight || 9;
@@ -316,10 +362,10 @@ export class Player {
 
   resetView(): void {
     this.zoom = 1;
-    const info = this.engine.loaded;
-    if (info) {
-      this.cx = info.bounds[0] + info.bounds[2] / 2;
-      this.cy = info.bounds[1] + info.bounds[3] / 2;
+    const b = this.contentBounds();
+    if (b) {
+      this.cx = b[0] + b[2] / 2;
+      this.cy = b[1] + b[3] / 2;
     }
     this.requestRender();
   }
@@ -330,7 +376,7 @@ export class Player {
     if (!info) return;
     const sx = px ?? this.canvas.clientWidth / 2;
     const sy = py ?? this.canvas.clientHeight / 2;
-    this.takeOverFromCamera(info.bounds);
+    this.takeOverFromCamera(this.contentBounds()!);
     const before = this.toWorld(sx, sy)!;
     this.zoom = Math.min(Player.MAX_ZOOM, Math.max(1, this.zoom * factor));
     const after = this.toWorld(sx, sy)!;
@@ -342,7 +388,7 @@ export class Player {
   /** Pan by a drag of (dx, dy) CSS pixels. */
   panBy(dx: number, dy: number): void {
     const info = this.engine.loaded;
-    if (info) this.takeOverFromCamera(info.bounds);
+    if (info) this.takeOverFromCamera(this.contentBounds()!);
     const a = this.toWorld(0, 0);
     const b = this.toWorld(dx, dy);
     if (!a || !b || this.zoom <= 1) return;
@@ -371,6 +417,12 @@ export class Player {
     const info = this.engine.loaded;
     const ctx = this.canvas.getContext("2d");
     if (!info || !ctx) return;
+    // AWS icons are decoded before the first paint (the scene re-renders when they are)
+    if (this.aws && !this.aws.isReady()) return;
+    const content = this.contentBounds()!;
+    const background = info.background || "#0a111f";
+    const mode = awsMode(background, this.awsStyle);
+    const underlay = awsUnderlay(this.aws, mode);
     const dpr = window.devicePixelRatio || 1;
     const w = Math.max(1, Math.round(this.canvas.clientWidth * dpr));
     const h = Math.max(1, Math.round(this.canvas.clientHeight * dpr));
@@ -379,21 +431,25 @@ export class Player {
       this.canvas.height = h;
     }
     const at = this.timeline?.scenarioTime(this.t) ?? this.t;
+    const list = this.engine.frame(at);
+    const bounds = this.currentBounds(content);
     paintFrame(
       ctx,
-      this.engine.frame(at),
+      list,
       {
         width: w,
         height: h,
-        bounds: this.currentBounds(info.bounds),
-        background: info.background || "#0a111f",
+        bounds,
+        background,
         hiddenMarkers: this.hiddenMarkers,
         heldNotes: heldNotes(this.summary, at),
         ...(this.labelFn(dpr) ? { labelScale: this.labelFn(dpr)! } : {}),
+        ...(underlay ? { underlay } : {}),
       },
       this.text,
     );
-    const surface = { width: w, height: h, bounds: this.currentBounds(info.bounds) };
+    const surface = { width: w, height: h, bounds };
+    if (this.aws) paintAwsOverlay(ctx, surface, this.aws, list, at, mode, background);
     this.timeline?.overlay(ctx, surface, this.t);
     if (this.layer) {
       const [bx, by, bw, bh] = surface.bounds;

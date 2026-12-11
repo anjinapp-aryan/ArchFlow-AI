@@ -1,0 +1,103 @@
+{
+  "id": "aws-b-three-tier",
+  "version": "1.0.0",
+  "question": "How does a request flow through a three-tier AWS web application with an internet-facing ALB, a web tier on EC2, an internal ALB, an app tier and an RDS Multi-AZ database?",
+  "expect": {
+    "domains": ["aws", "databases"],
+    "roles": {
+      "client": ["user", "users", "client", "browser"],
+      "alb": ["internet-facing alb", "public alb"],
+      "web": ["web tier", "web server"],
+      "ialb": ["internal alb"],
+      "app": ["app tier", "app server"],
+      "db": ["rds", "database", "db"]
+    },
+    "requiredRoles": ["client", "alb", "web", "ialb", "app", "db"],
+    "closed": true,
+    "scenarios": [
+      {
+        "name": ["order", "request"],
+        "steps": [
+          { "from": "client", "to": "alb", "kind": ["request"] },
+          { "from": "alb", "to": "web", "kind": ["request"] },
+          { "from": "web", "to": "ialb", "kind": ["request"] },
+          { "from": "ialb", "to": "app", "kind": ["request"] },
+          { "from": "app", "to": "db", "kind": ["request"], "label": ["select"] },
+          { "from": "db", "to": "app", "kind": ["response"] },
+          { "from": "app", "to": "ialb", "kind": ["response"] },
+          { "from": "ialb", "to": "web", "kind": ["response"] },
+          { "from": "web", "to": "alb", "kind": ["response"] },
+          { "from": "alb", "to": "client", "kind": ["response"] }
+        ]
+      }
+    ]
+  },
+  "reference": {
+    "title": "Three-Tier Web Application on EC2 and RDS",
+    "request": "GET /orders/42",
+    "scenarios": [
+      {
+        "name": "Order page request",
+        "steps": [
+          {
+            "from": "Users",
+            "to": "Internet-facing ALB",
+            "kind": "request",
+            "label": "HTTPS GET /orders/42"
+          },
+          {
+            "from": "Internet-facing ALB",
+            "to": "Web Tier EC2",
+            "kind": "request",
+            "label": "HTTP GET /orders/42"
+          },
+          {
+            "from": "Web Tier EC2",
+            "to": "Internal ALB",
+            "kind": "request",
+            "label": "GET /api/orders/42"
+          },
+          {
+            "from": "Internal ALB",
+            "to": "App Tier EC2",
+            "kind": "request",
+            "label": "GET /api/orders/42"
+          },
+          {
+            "from": "App Tier EC2",
+            "to": "RDS Primary",
+            "kind": "request",
+            "label": "SELECT order 42"
+          },
+          { "from": "RDS Primary", "to": "App Tier EC2", "kind": "response", "label": "order row" },
+          {
+            "from": "App Tier EC2",
+            "to": "Internal ALB",
+            "kind": "response",
+            "label": "HTTP 200 JSON"
+          },
+          {
+            "from": "Internal ALB",
+            "to": "Web Tier EC2",
+            "kind": "response",
+            "label": "HTTP 200 JSON"
+          },
+          {
+            "from": "Web Tier EC2",
+            "to": "Internet-facing ALB",
+            "kind": "response",
+            "label": "HTTP 200 HTML"
+          },
+          {
+            "from": "Internet-facing ALB",
+            "to": "Users",
+            "kind": "response",
+            "label": "HTTP 200 HTML"
+          }
+        ],
+        "failures": []
+      }
+    ],
+    "monitors": []
+  }
+}

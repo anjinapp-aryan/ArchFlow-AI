@@ -15,6 +15,20 @@ export interface EngineEdgeStyle {
   labelColor?: string;
 }
 
+/** Engine node style (upstream `NodeStyleFromJson`). ArchFlow sets only what it needs. */
+export interface EngineNodeStyle {
+  fontSize?: number;
+  shape?: string;
+  fill?: string;
+  stroke?: string;
+  strokeWidth?: number;
+  strokeStyle?: string;
+  cornerRadius?: number;
+  opacity?: number;
+  shadow?: boolean;
+  showIcon?: boolean;
+}
+
 export interface EngineNode {
   id: string;
   label: string;
@@ -24,8 +38,13 @@ export interface EngineNode {
   w: number;
   h: number;
   subtitle?: string;
-  /** Only set when the title must be smaller than the engine's default 15 px to fit the box. */
-  style?: { fontSize: number };
+  /** Accent bar colour (engine `accent`); set only for typed service nodes. */
+  accent?: string;
+  /**
+   * Set when the title must be smaller than the engine's default 15 px to fit the box, and for
+   * typed service nodes (see `aws.ts`). Absent otherwise.
+   */
+  style?: EngineNodeStyle;
   /** Connection points (offsets from the node's top-left), referenced by edges. */
   ports?: { id: string; dx: number; dy: number }[];
 }

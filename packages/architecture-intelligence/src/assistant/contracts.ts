@@ -1,5 +1,11 @@
 import * as z from "zod/mini";
-import { IdSchema, NODE_KINDS } from "@archflow/canonical-model";
+import {
+  ConfigSchema,
+  GROUP_KINDS,
+  IdSchema,
+  NODE_KINDS,
+  ServiceIdSchema,
+} from "@archflow/canonical-model";
 
 /**
  * Phase 5 shared contracts (lead-owned). Every AI reply is untrusted data: it must parse against
@@ -9,6 +15,13 @@ import { IdSchema, NODE_KINDS } from "@archflow/canonical-model";
  *
  * Schema ids: archflow.requirements/1, archflow.architecture/1, archflow.alternatives/1,
  * archflow.adr/1, archflow.review/1, archflow.change/1, archflow.chat/1.
+ *
+ * AWS revision (canonical minor 6): the architecture proposal, the change operations and the
+ * context gained OPTIONAL typed fields (boundary `kind`, component `service` and `config`,
+ * relationship `step`). They are additive within version 1, like canonical minor versions: every
+ * reply that was valid before is still valid and means the same, and a reply without the new
+ * fields maps to exactly the same document as before. Whether a `service` names a known AWS
+ * service and whether the typed hierarchy is valid is checked after parsing (`./aws.ts`).
  */
 
 export const ASSISTANT_LIMITS = {
@@ -30,6 +43,8 @@ const Short = z.string().check(z.minLength(1), z.maxLength(ASSISTANT_LIMITS.maxS
 const Text = z.string().check(z.maxLength(ASSISTANT_LIMITS.maxText));
 const TextList = z.array(Text).check(z.maxLength(ASSISTANT_LIMITS.maxList));
 const IdList = z.array(IdSchema).check(z.maxLength(60));
+/** Numbered traffic step of a relationship, shown as a badge (canonical `edge.step`). */
+const StepSchema = z.int().check(z.gte(1), z.lte(99));
 export const ConfidenceSchema = z.enum(["high", "medium", "low"]);
 
 // --- requirements ------------------------------------------------------------------------------
@@ -130,6 +145,10 @@ export const ProposedComponentSchema = z.strictObject({
   boundaryId: z.optional(IdSchema),
   requirementIds: IdList,
   rationale: Text,
+  /** AWS service id from the catalogue, e.g. `aws.rds` (canonical `node.service`). */
+  service: z.optional(ServiceIdSchema),
+  /** Small plain-string configuration, e.g. `{"multiAz": "true"}` (canonical `node.config`). */
+  config: z.optional(ConfigSchema),
 });
 export const ProposedRelationshipSchema = z.strictObject({
   id: IdSchema,
@@ -139,7 +158,18 @@ export const ProposedRelationshipSchema = z.strictObject({
   protocol: z.optional(Short),
   interaction: z.enum(RELATION_INTERACTIONS),
   rationale: z.optional(Text),
+  /** Numbered traffic step, 1..99 (canonical `edge.step`). */
+  step: z.optional(StepSchema),
 });
+/** A boundary of a proposal. `kind` makes it a typed AWS container (canonical `group.kind`). */
+export const ProposedBoundarySchema = z.strictObject({
+  id: IdSchema,
+  label: Short,
+  parentId: z.optional(IdSchema),
+  kind: z.optional(z.enum(GROUP_KINDS)),
+});
+/** Boundaries per proposal: room for Cloud, Region, VPC and three AZs with three subnet tiers. */
+export const MAX_PROPOSAL_BOUNDARIES = 40;
 export const FlowDescriptionSchema = z.strictObject({
   id: IdSchema,
   name: Short,
@@ -179,9 +209,7 @@ export const ArchitectureProposalSchema = z.strictObject({
   style: z.enum(ARCHITECTURE_STYLES),
   overview: Text,
   styleRationale: Text,
-  boundaries: z
-    .array(z.strictObject({ id: IdSchema, label: Short, parentId: z.optional(IdSchema) }))
-    .check(z.maxLength(20)),
+  boundaries: z.array(ProposedBoundarySchema).check(z.maxLength(MAX_PROPOSAL_BOUNDARIES)),
   components: z.array(ProposedComponentSchema).check(z.maxLength(ASSISTANT_LIMITS.maxComponents)),
   relationships: z
     .array(ProposedRelationshipSchema)
@@ -216,6 +244,7 @@ export const ArchitectureProposalSchema = z.strictObject({
 export type ArchitectureProposal = z.infer<typeof ArchitectureProposalSchema>;
 export type ProposedComponent = z.infer<typeof ProposedComponentSchema>;
 export type ProposedRelationship = z.infer<typeof ProposedRelationshipSchema>;
+export type ProposedBoundary = z.infer<typeof ProposedBoundarySchema>;
 
 export const ALTERNATIVES_SCHEMA = "archflow.alternatives/1";
 export const AlternativeSetSchema = z.strictObject({
@@ -275,6 +304,8 @@ export const CHANGE_NODE_FIELDS = z.strictObject({
   subtitle: z.optional(Short),
   kind: z.optional(z.enum(NODE_KINDS)),
   groupId: z.optional(IdSchema),
+  service: z.optional(ServiceIdSchema),
+  config: z.optional(ConfigSchema),
 });
 export const ChangeOperationSchema = z.discriminatedUnion("op", [
   z.strictObject({
@@ -286,6 +317,8 @@ export const ChangeOperationSchema = z.discriminatedUnion("op", [
       kind: z.enum(NODE_KINDS),
       subtitle: z.optional(Short),
       groupId: z.optional(IdSchema),
+      service: z.optional(ServiceIdSchema),
+      config: z.optional(ConfigSchema),
     }),
   }),
   z.strictObject({
@@ -304,6 +337,7 @@ export const ChangeOperationSchema = z.discriminatedUnion("op", [
       to: IdSchema,
       label: z.optional(Short),
       interaction: z.optional(z.enum(RELATION_INTERACTIONS)),
+      step: z.optional(StepSchema),
     }),
   }),
   z.strictObject({
@@ -315,13 +349,19 @@ export const ChangeOperationSchema = z.discriminatedUnion("op", [
       from: z.optional(IdSchema),
       to: z.optional(IdSchema),
       interaction: z.optional(z.enum(RELATION_INTERACTIONS)),
+      step: z.optional(StepSchema),
     }),
   }),
   z.strictObject({ ...OpBase, op: z.literal("remove_edge"), id: IdSchema }),
   z.strictObject({
     ...OpBase,
     op: z.literal("add_group"),
-    group: z.strictObject({ id: IdSchema, label: Short, parentId: z.optional(IdSchema) }),
+    group: z.strictObject({
+      id: IdSchema,
+      label: Short,
+      parentId: z.optional(IdSchema),
+      kind: z.optional(z.enum(GROUP_KINDS)),
+    }),
   }),
 ]);
 
@@ -456,6 +496,7 @@ export const AssistantContextSchema = z.strictObject({
         kind: z.enum(NODE_KINDS),
         technology: z.optional(z.string().check(z.maxLength(100))),
         boundaryId: z.optional(IdSchema),
+        service: z.optional(ServiceIdSchema),
       }),
     )
     .check(z.maxLength(ASSISTANT_CONTEXT_LIMITS.maxComponents)),
@@ -471,7 +512,15 @@ export const AssistantContextSchema = z.strictObject({
     )
     .check(z.maxLength(ASSISTANT_CONTEXT_LIMITS.maxRelationships)),
   boundaries: z
-    .array(z.strictObject({ id: IdSchema, label: z.string().check(z.maxLength(200)) }))
+    .array(
+      z.strictObject({
+        id: IdSchema,
+        label: z.string().check(z.maxLength(200)),
+        /** Typed containers only (AWS diagrams): kind and parent, so the hierarchy is visible. */
+        kind: z.optional(z.enum(GROUP_KINDS)),
+        parentId: z.optional(IdSchema),
+      }),
+    )
     .check(z.maxLength(50)),
   selected: z.optional(
     z.strictObject({ componentId: z.optional(IdSchema), relationshipId: z.optional(IdSchema) }),

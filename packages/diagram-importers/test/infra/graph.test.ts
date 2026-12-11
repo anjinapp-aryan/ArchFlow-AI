@@ -44,7 +44,7 @@ describe("infrastructure graph builder", () => {
     );
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.document.schemaMinor).toBe(5);
+    expect(r.document.schemaMinor).toBe(6);
     expect(r.document.diagram.nodes[0]!.provenance?.ref).toBe("service:web");
     expect(r.document.diagram.edges).toHaveLength(1);
     expect(r.warnings.map((w) => w.code)).toContain("compose.dangling_reference");

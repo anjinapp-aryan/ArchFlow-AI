@@ -1,4 +1,4 @@
-# ArchFlow canonical model — specification (schema `archflow/canonical@1`, minor 5)
+# ArchFlow canonical model — specification (schema `archflow/canonical@1`, minor 6)
 
 Source of truth: `packages/canonical-model/src/schema.ts` (structure), `rules.ts` (semantics), `codes.ts` (issue catalog), `migrate.ts` (versioning). This document describes them; if they disagree, the code wins and this file is a bug.
 
@@ -17,11 +17,12 @@ CanonicalDocument
 ├─ schemaMinor   int 0..CANONICAL_SCHEMA_MINOR  (default 0)
 ├─ diagram
 │   ├─ id, name, description?, background? (#rrggbb)
-│   ├─ nodes[]   id, label, subtitle?, kind, x, y, w, h (>=20), groupId?, provenance? (minor 5)
+│   ├─ nodes[]   id, label, subtitle?, kind, x, y, w, h (>=20), groupId?, provenance? (minor 5),
+│   │            service?, config? (minor 6)
 │   ├─ edges[]   id, from, to, label?, direction, arrowHead, stroke, routing, curve?, waypoints?,
 │   │            interaction?, labelPos?, labelOffset? (minor 2), fromAnchor?, toAnchor? (minor 3),
-│   │            provenance? (minor 5)   (an edge IS a connector)
-│   └─ groups[]  id, label, parentId?, frame? {x, y, w, h}   (frame: minor 1)
+│   │            provenance? (minor 5), step? (minor 6)   (an edge IS a connector)
+│   └─ groups[]  id, label, parentId?, frame? {x, y, w, h}   (frame: minor 1), kind? (minor 6)
 ├─ presentation? theme?, dimInactive?          (minor 4)
 ├─ story?        title?, description?, showCaptions?, chapters[]   (minor 4; see below)
 └─ scenario?
@@ -37,6 +38,13 @@ Both are optional, siblings of `scenario`, and never reach the engine: the engin
 - `presentation`: the chosen animation `theme` and `dimInactive`.
 - `story.chapters[]` (at most 50, in playing order): `id`, `title`, `description?`, `fromMs` (scenario time the chapter plays from), `toMs?` (scenario time it is held at), `durationMs`, `nodes?`, `edges?`, `captions?` (`id`, `atMs`, `durationMs`, `text`, `position?` top or bottom, `nodeId?` for a callout), `camera?` (keyframes: `atMs` plus `nodes?`, `edges?`, `groupId?`; none listed means the whole diagram), `highlights?` (`atMs`, `durationMs`, `nodes?`, `edges?`), `narration?` (speaker notes only). Times inside a chapter are relative to it. At most 40 captions, keyframes or highlights per chapter and 100 references per list.
 - A chapter without `camera` frames its components and connectors; without `highlights` it outlines them for the whole chapter.
+
+### AWS typing (minor 6)
+
+- `group.kind` turns a group into a typed infrastructure container. Allowed nesting (checked by `validateAwsHierarchy` in `@archflow/aws-architecture`, codes `aws.*`): cloud > account? > region > VPC > availability zone > subnet (public/private/isolated) > Auto Scaling group / security group. An availability zone may also sit directly in a region (diagrams without a VPC). A group without `kind` behaves exactly as before.
+- `node.service` is a catalogue key (`aws.ec2`, `aws.rds`, `aws.elb.alb`, ...), never a URL. Unknown keys are errors (`aws.unknown_service`). The node keeps its generic `kind` so simulation, synthesis and older tools still work.
+- `node.config` holds small design-intent values (`multiAz`, `engine`, `instanceType`), read by AWS checks.
+- `edge.step` numbers a connector for reference-style traffic steps.
 
 ### Provenance (minor 5)
 
@@ -179,6 +187,7 @@ Result type: `{ ok, value?, errors[], warnings[] }`; each issue `{ code, path (J
 | 3     | 2026-11-30 | optional `edge.fromAnchor`, `edge.toAnchor` (connection points); error `edge.anchor_off_side` (applies only to the new fields); explicit minor migrations 0 -> 1 -> 2 -> 3 (content unchanged, `schemaMinor` recorded). Older documents stay valid and render unchanged. |
 | 4     | 2026-12-03 | optional top-level `presentation` and `story`; errors `story.*` (new fields only), warning `story.beyond_scenario`; migration 3 -> 4 (content unchanged). Older documents stay valid and render unchanged. |
 | 5     | 2026-12-08 | optional `node.provenance` and `edge.provenance` (source evidence for imported infrastructure: format, ref, type, file, line, inferred, evidence, bounded redacted attrs); migration 4 -> 5 (content unchanged). Older documents stay valid and render unchanged. |
+| 6     | 2026-12-11 | optional `node.service` (typed service id such as `aws.ec2`, rendered with its official icon), `node.config` (bounded plain-string configuration), `edge.step` (numbered traffic step 1..99), `group.kind` (typed AWS containers: cloud, account, region, availability zone, VPC, public/private/isolated subnet, security group, network ACL, Auto Scaling group, generic) and provenance format `cloudformation`; migration 5 -> 6 (content unchanged). AWS hierarchy and service-id checks live in `@archflow/aws-architecture`. Older documents stay valid and render unchanged. |
 
 ## 6. Known gaps (deliberate)
 

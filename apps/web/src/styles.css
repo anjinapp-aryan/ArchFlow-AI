@@ -1392,6 +1392,11 @@ fieldset.group legend {
 .spacer {
   flex: 1;
 }
+/* PNG / SVG still-image export buttons next to "Download JSON" */
+.export-image {
+  min-width: 52px;
+  font-variant-numeric: tabular-nums;
+}
 .export-grid {
   display: grid;
   grid-template-columns: 1.4fr 1.2fr 0.8fr;

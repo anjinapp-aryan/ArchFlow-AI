@@ -1078,6 +1078,17 @@
                     <option value="mono">Monochrome</option>
                   </select>
                 </label>
+                <label class="field">
+                  <span class="field-label">AWS style</span>
+                  <select
+                    id="aws-style"
+                    title="AWS containers, icon labels and step badges: follow the animation theme, or force the light or dark AWS look"
+                  >
+                    <option value="auto" selected>Follow the theme</option>
+                    <option value="light">Light</option>
+                    <option value="dark">Dark</option>
+                  </select>
+                </label>
                 <label
                   class="check"
                   title="Fade components that are not involved in what is happening (connectors and packets stay as they are)"
@@ -1291,6 +1302,20 @@
         <button id="download-json" title="The validated canonical document (diagram + scenario)">
           <svg class="i" aria-hidden="true" focusable="false"><use href="#i-file" /></svg> Download
           JSON
+        </button>
+        <button
+          id="export-png"
+          class="export-image"
+          title="PNG image of the current frame: the whole diagram at twice its size"
+        >
+          PNG
+        </button>
+        <button
+          id="export-svg"
+          class="export-image"
+          title="SVG image of the current frame: the whole diagram, with AWS icons embedded"
+        >
+          SVG
         </button>
         <span class="spacer"></span>
         <button id="cancel" hidden>Cancel</button>

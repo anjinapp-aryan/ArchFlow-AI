@@ -1,6 +1,6 @@
 {
   "schema": "archflow/canonical@1",
-  "schemaMinor": 5,
+  "schemaMinor": 6,
   "diagram": {
     "id": "described",
     "name": "AWS Application Load Balancer routing",

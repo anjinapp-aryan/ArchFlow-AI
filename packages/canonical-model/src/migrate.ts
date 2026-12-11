@@ -25,6 +25,8 @@ export const MIGRATIONS: Record<number, Migration> = {};
  *   renderer computes the attachment, exactly as in minor 2).
  * - 3 -> 4: optional top-level `presentation` and `story`; nothing to convert.
  * - 4 -> 5: optional `node.provenance` / `edge.provenance` (source evidence); nothing to convert.
+ * - 5 -> 6: optional `node.service`, `node.config`, `edge.step`, `group.kind` and provenance
+ *   format `cloudformation`; nothing to convert (no kind/service = rendered exactly as in minor 5).
  */
 export const MINOR_MIGRATIONS: Record<number, Migration> = {
   0: (d) => ({ ...d, schemaMinor: 1 }),
@@ -32,6 +34,7 @@ export const MINOR_MIGRATIONS: Record<number, Migration> = {
   2: (d) => ({ ...d, schemaMinor: 3 }),
   3: (d) => ({ ...d, schemaMinor: 4 }),
   4: (d) => ({ ...d, schemaMinor: 5 }),
+  5: (d) => ({ ...d, schemaMinor: 6 }),
 };
 
 export interface MigrationError {

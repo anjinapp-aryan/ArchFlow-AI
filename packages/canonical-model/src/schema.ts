@@ -14,7 +14,7 @@ export const CANONICAL_SCHEMA_ID = "archflow/canonical@1" as const;
 /** Major version (breaking changes). Encoded in the `schema` string. */
 export const CANONICAL_SCHEMA_MAJOR = 1;
 /** Minor version (additive, backwards-compatible changes). Encoded in `schemaMinor`. */
-export const CANONICAL_SCHEMA_MINOR = 5;
+export const CANONICAL_SCHEMA_MINOR = 6;
 
 /** Hard limits: protect the engine and the browser from oversized/hostile input. */
 export const LIMITS = {
@@ -105,6 +105,7 @@ export const PROVENANCE_FORMATS = [
   "mermaid",
   "plantuml",
   "text",
+  "cloudformation",
 ] as const;
 /** Bounds of `provenance` (minor 5): evidence travels with the document, so it stays small. */
 export const PROVENANCE_LIMITS = { maxAttrs: 40, maxAttrKey: 64, maxText: 200 } as const;
@@ -143,6 +144,55 @@ export const ProvenanceSchema = z.strictObject({
   ),
 });
 
+/**
+ * Typed infrastructure container kinds (minor 6). A group without `kind` is a plain group and
+ * renders exactly as before minor 6. AWS kinds are real structural containers: their nesting is
+ * checked by `@archflow/aws-architecture` (`validateAwsHierarchy`).
+ */
+export const GROUP_KINDS = [
+  "aws.cloud",
+  "aws.account",
+  "aws.region",
+  "aws.availability-zone",
+  "aws.vpc",
+  "aws.subnet.public",
+  "aws.subnet.private",
+  "aws.subnet.isolated",
+  "aws.security-group",
+  "aws.network-acl",
+  "aws.auto-scaling-group",
+  "aws.generic",
+] as const;
+export type GroupKind = (typeof GROUP_KINDS)[number];
+
+/**
+ * Typed service identifier (minor 6), e.g. `aws.ec2`, `aws.rds`, `aws.elb.alb`. A bounded
+ * catalogue key, never a URL or a path: whether it names a known service is checked against the
+ * catalogue in `@archflow/aws-architecture`, which also maps it to its official icon.
+ */
+export const ServiceIdSchema = z
+  .string()
+  .check(z.maxLength(64), z.regex(/^[a-z][a-z0-9]*(\.[a-z0-9][a-z0-9-]*)+$/));
+
+/** Bounds of node `config` (minor 6): small, plain, displayed-and-analysed configuration. */
+export const CONFIG_LIMITS = { maxEntries: 24, maxKey: 48, maxValue: 120 } as const;
+/**
+ * Optional component configuration (minor 6), e.g. `{ "multiAz": "true", "engine": "postgres" }`.
+ * Plain strings only. Unlike `provenance.attrs` it is user/AI-authored design intent, read by
+ * architecture checks and shown in the inspector.
+ */
+export const ConfigSchema = z
+  .record(
+    z.string().check(z.minLength(1), z.maxLength(CONFIG_LIMITS.maxKey), z.regex(/^[A-Za-z0-9_.-]+$/)),
+    z.string().check(z.maxLength(CONFIG_LIMITS.maxValue)),
+  )
+  .check(
+    z.refine(
+      (r) => Object.keys(r).length <= CONFIG_LIMITS.maxEntries,
+      `at most ${CONFIG_LIMITS.maxEntries} entries`,
+    ),
+  );
+
 export const NodeSchema = z.strictObject({
   id: IdSchema,
   label: Label,
@@ -155,6 +205,10 @@ export const NodeSchema = z.strictObject({
   groupId: z.optional(IdSchema),
   /** Source evidence (minor 5). */
   provenance: z.optional(ProvenanceSchema),
+  /** Typed service identifier, e.g. `aws.ec2` (minor 6). Rendered with its official icon. */
+  service: z.optional(ServiceIdSchema),
+  /** Component configuration (minor 6). */
+  config: z.optional(ConfigSchema),
 });
 
 export const EdgeSchema = z.strictObject({
@@ -181,6 +235,8 @@ export const EdgeSchema = z.strictObject({
   toAnchor: z.optional(AnchorSchema),
   /** Source evidence (minor 5). */
   provenance: z.optional(ProvenanceSchema),
+  /** Numbered traffic step shown as a badge on the connector, 1..99 (minor 6). */
+  step: z.optional(z.int().check(z.gte(1), z.lte(99))),
 });
 
 /** Absolute rectangle (diagram pixels). Added in minor 1. */
@@ -197,6 +253,8 @@ export const GroupSchema = z.strictObject({
   parentId: z.optional(IdSchema),
   /** Container rectangle as drawn in the source diagram (minor 1, optional). */
   frame: z.optional(FrameSchema),
+  /** Typed container kind (minor 6). Absent = plain group, rendered as before. */
+  kind: z.optional(z.enum(GROUP_KINDS)),
 });
 
 export const DiagramSchema = z.strictObject({

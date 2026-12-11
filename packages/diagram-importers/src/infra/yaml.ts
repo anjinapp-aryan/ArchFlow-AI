@@ -1,7 +1,11 @@
 import {
   LineCounter,
+  Pair,
+  Scalar,
+  YAMLMap,
   isMap,
   isNode,
+  isPair,
   isScalar,
   isSeq,
   parseAllDocuments,
@@ -62,10 +66,59 @@ function duplicateKey(root: unknown): number | undefined {
 }
 
 /**
- * Parse a (multi-document) YAML stream. Errors become `<format>.yaml_error` issues with a line;
- * documents with errors are skipped, the others are returned.
+ * Rewrites local tags named in `tags` (CloudFormation short forms such as `!Ref X`,
+ * `!GetAtt A.B`, `!Sub "..."`) into their long, plain-data form (`{ Ref: X }`,
+ * `{ "Fn::GetAtt": "A.B" }`, `{ "Fn::Sub": "..." }`; `!Condition` becomes `{ Condition: ... }`).
+ * Nothing is evaluated: the tagged value is kept as written. Iterative; aliases are not followed.
+ * Returns the tag names that were rewritten.
  */
-export function parseYamlStream(text: string, issues: Issues, format: string): YamlDoc[] {
+function rewriteTags(doc: Document.Parsed, tags: ReadonlySet<string>): Set<string> {
+  const done = new Set<string>();
+  const wrap = (n: unknown): unknown => {
+    const tag = isNode(n) ? n.tag : undefined;
+    if (!tag || !tag.startsWith("!") || tag.startsWith("!!") || !tags.has(tag.slice(1))) return n;
+    const name = tag.slice(1);
+    done.add(name);
+    (n as { tag?: string }).tag = undefined;
+    const m = new YAMLMap();
+    m.items.push(
+      new Pair(new Scalar(name === "Ref" || name === "Condition" ? name : `Fn::${name}`), n),
+    );
+    return m;
+  };
+  doc.contents = wrap(doc.contents) as typeof doc.contents;
+  const stack: unknown[] = [doc.contents];
+  while (stack.length) {
+    const n = stack.pop();
+    if (isMap(n) || isSeq(n)) {
+      const items = n.items as unknown[];
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        if (isPair(it)) {
+          it.value = wrap(it.value);
+          stack.push(it.value);
+        } else {
+          items[i] = wrap(it);
+          stack.push(items[i]);
+        }
+      }
+    }
+  }
+  return done;
+}
+
+/**
+ * Parse a (multi-document) YAML stream. Errors become `<format>.yaml_error` issues with a line;
+ * documents with errors are skipped, the others are returned. `intrinsicTags` names local tags
+ * (without `!`) that are rewritten to plain data instead of being reported as unresolved
+ * (CloudFormation short-form intrinsics; see `rewriteTags`).
+ */
+export function parseYamlStream(
+  text: string,
+  issues: Issues,
+  format: string,
+  intrinsicTags?: ReadonlySet<string>,
+): YamlDoc[] {
   const lc = new LineCounter();
   let docs: Document.Parsed[];
   try {
@@ -110,6 +163,7 @@ export function parseYamlStream(text: string, issues: Issues, format: string): Y
       );
       return;
     }
+    const rewritten = intrinsicTags ? rewriteTags(doc, intrinsicTags) : undefined;
     const dup = duplicateKey(doc.contents);
     if (dup !== undefined) {
       issues.error(
@@ -120,7 +174,8 @@ export function parseYamlStream(text: string, issues: Issues, format: string): Y
       return;
     }
     for (const w of doc.warnings)
-      issues.warnOnce(`${format}.yaml_warning`, `YAML: ${w.message.split("\n")[0]!.slice(0, 200)}`);
+      if (!rewritten?.has(/^Unresolved tag: !(\w+)/.exec(w.message)?.[1] ?? ""))
+        issues.warnOnce(`${format}.yaml_warning`, `YAML: ${w.message.split("\n")[0]!.slice(0, 200)}`);
     let value: unknown;
     try {
       value = doc.toJS({ maxAliasCount: YAML_LIMITS.maxAliasCount });

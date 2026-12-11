@@ -1,4 +1,5 @@
-import type { CanonicalNode } from "@archflow/canonical-model";
+import { serviceForTerraform } from "@archflow/aws-architecture";
+import type { CanonicalNode, GroupKind } from "@archflow/canonical-model";
 import {
   Issues,
   MAX_INPUT_CHARS,
@@ -49,6 +50,15 @@ import { parseHcl, parseTfJson, type HclBody, type HclValue } from "./hcl.ts";
  *   Literal secret values are never copied; they set `secrets_inline: "true"`.
  * - `variable` blocks: names and descriptions only (in the diagram description); defaults are
  *   never copied. `output` blocks: listed in the `outputs` attr of the components they reference.
+ * - AWS structure (canonical minor 6): components get `service` from the AWS catalogue
+ *   (`serviceForTerraform`; the kind stays as above). VPC boundaries are typed `aws.vpc` inside an
+ *   `aws.region` container (the literal provider region, else "Region (not stated)", warning
+ *   `terraform.aws_region_unknown`); regional AWS services outside any VPC are placed in it.
+ *   Subnets are typed public (`map_public_ip_on_launch = true`, or a route to an internet
+ *   gateway in their route table), private (a route out through anything else, e.g. a NAT
+ *   gateway) or isolated (a route table without a route out). A subnet whose route table is not
+ *   in the source stays an untyped subnet (warning `terraform.subnet_tier_unknown`). A literal
+ *   `availability_zone` puts the subnet in an `aws.availability-zone` container inside its VPC.
  */
 
 /** Options of the infrastructure importers: the file name is used for provenance and ids. */
@@ -223,6 +233,20 @@ const LABEL_ATTRS = [
 ];
 
 const TARGET_GROUP = /^aws_(lb|alb)_target_group$/;
+/** Route attributes naming where traffic leaves a route table (`gateway_id` may be an IGW). */
+const ROUTE_TARGETS = [
+  "gateway_id",
+  "nat_gateway_id",
+  "transit_gateway_id",
+  "vpc_peering_connection_id",
+  "egress_only_gateway_id",
+  "network_interface_id",
+  "vpc_endpoint_id",
+  "local_gateway_id",
+  "carrier_gateway_id",
+  "core_network_arn",
+  "instance_id",
+];
 const LISTENER = /^aws_(lb|alb)_listener$/;
 
 // ---- configuration model --------------------------------------------------------------------
@@ -414,6 +438,8 @@ export function importTerraformFiles(
   const order: Item[] = [];
   const locals = new Map<string, string[]>();
   const providers = new Set<string>();
+  /** AWS provider configuration (`aws` or `aws.<alias>`) -> literal region, if stated. */
+  const awsRegions = new Map<string, string | undefined>();
   const variables: { name: string; description?: string }[] = [];
   const outputs: { name: string; refs: string[] }[] = [];
   const variableSecrets = new Map<string, boolean>();
@@ -457,6 +483,11 @@ export function importTerraformFiles(
         });
       } else if (b.type === "provider" && l0) {
         providers.add(l0);
+        if (l0 === "aws") {
+          const alias = litAt(b.body, "alias");
+          const k = alias ? `aws.${alias}` : "aws";
+          if (!awsRegions.has(k)) awsRegions.set(k, litAt(b.body, "region"));
+        }
       } else if (b.type === "terraform") {
         for (const rp of children(b.body, "required_providers"))
           for (const a of rp.attributes) providers.add(a.name);
@@ -671,6 +702,112 @@ export function importTerraformFiles(
     return [...out];
   };
 
+  // ---- AWS structure: subnet tiers (route tables), Availability Zones, Region
+  type Tier = "public" | "private" | "isolated";
+  const RANK: Record<Tier, number> = { isolated: 0, private: 1, public: 2 };
+  /** Route table (or VPC, for its main table) -> most open tier of its routes. */
+  const tableTier = new Map<string, Tier>();
+  const markTier = (rt: string, t: Tier): void => {
+    const prev = tableTier.get(rt);
+    if (prev === undefined || RANK[t] > RANK[prev]) tableTier.set(rt, t);
+  };
+  const routeTier = (b: HclBody): Tier | undefined => {
+    let t: Tier | undefined;
+    for (const k of ROUTE_TARGETS) {
+      const v = first(b, k);
+      const l = lit(v);
+      if (!v || v.kind === "null" || l === "local" || l === "") continue;
+      if (
+        k === "gateway_id" &&
+        (/^igw-/.test(l ?? "") ||
+          refsAt(b, [k]).some((r) => items.get(r)?.type === "aws_internet_gateway"))
+      )
+        return "public";
+      t = "private";
+    }
+    return t;
+  };
+  const subnetTable = new Map<string, string>();
+  const mainTable = new Map<string, string>();
+  for (const it of order)
+    if (it.type === "aws_route_table" || it.type === "aws_default_route_table") {
+      markTier(it.key, "isolated");
+      for (const r of children(it.body, "route")) {
+        const t = routeTier(r);
+        if (t) markTier(it.key, t);
+      }
+      if (it.type === "aws_default_route_table")
+        for (const v of refsAt(it.body, ["default_route_table_id"]))
+          if (netItem(v)) mainTable.set(v, it.key);
+    }
+  for (const it of order) {
+    if (it.type === "aws_route") {
+      const t = routeTier(it.body);
+      for (const rt of refsAt(it.body, ["route_table_id"])) {
+        // `aws_vpc.x.main_route_table_id` names the VPC's main route table
+        if (netItem(rt) && !mainTable.has(rt)) mainTable.set(rt, rt);
+        if (t) markTier(rt, t);
+      }
+    } else if (/^aws_(main_)?route_table_association$/.test(it.type)) {
+      const [rt] = refsAt(it.body, ["route_table_id"]);
+      const main = it.type === "aws_main_route_table_association";
+      for (const s of refsAt(it.body, [main ? "vpc_id" : "subnet_id"]))
+        if (rt && !(main ? mainTable : subnetTable).has(s))
+          (main ? mainTable : subnetTable).set(s, rt);
+    }
+  }
+  const providerOf = (it: Item): string => {
+    const v = first(it.body, "provider");
+    const p = v?.kind === "expr" ? v.text.trim() : lit(v);
+    return p && /^aws\.[\w-]+$/.test(p) ? p : "aws";
+  };
+  let regionUnknown = false;
+  /** Key of the Region container of an AWS resource (created on first use). */
+  const regionGroup = (it: Item): string => {
+    const name = awsRegions.get(providerOf(it));
+    const key = `aws-region:${name ?? providerOf(it)}`;
+    if (!groupKeys.has(key)) {
+      groups.push({ key, label: name ?? "Region (not stated)", kind: "aws.region" });
+      groupKeys.add(key);
+      if (!name) regionUnknown = true;
+    }
+    return key;
+  };
+  const groupByKey = new Map(groups.map((g) => [g.key, g]));
+  let untypedSubnets = 0;
+  for (const pass of ["vpc", "subnet"] as const)
+    for (const it of order) {
+      const g = groupByKey.get(it.key);
+      if (!g || !it.type.startsWith("aws_") || netKind(it) !== pass) continue;
+      if (pass === "vpc") {
+        g.kind = "aws.vpc";
+        g.parent = regionGroup(it);
+        continue;
+      }
+      const vpc = g.parent;
+      if (!vpc || groupByKey.get(vpc)?.kind !== "aws.vpc") {
+        untypedSubnets++;
+        continue;
+      }
+      let tier: Tier | undefined;
+      if (boolAt(it.body, "map_public_ip_on_launch") === true) tier = "public";
+      else {
+        const rt = subnetTable.get(it.key) ?? mainTable.get(vpc);
+        tier = rt ? tableTier.get(rt) : undefined;
+      }
+      if (tier) g.kind = `aws.subnet.${tier}` as GroupKind;
+      else untypedSubnets++;
+      const az = litAt(it.body, "availability_zone") ?? litAt(it.body, "availability_zone_id");
+      if (az) {
+        const key = `${vpc}/az:${az}`;
+        if (!groupKeys.has(key)) {
+          groups.push({ key, label: az, kind: "aws.availability-zone", parent: vpc });
+          groupKeys.add(key);
+        }
+        g.parent = key;
+      }
+    }
+
   // ---- connectors and target groups
   // plain names (function_name = "my-fn") cannot be resolved; only references count
   const connectorRefs = (it: Item, paths: string[]): string[] => refsAt(it.body, paths);
@@ -810,6 +947,7 @@ export function importTerraformFiles(
     ["fifo_queue", "fifo"],
     ["source", "source"],
     ["version", "version"],
+    ["backup_retention_period", "backup_retention"],
   ];
 
   /** True when a secret-named attribute anywhere in the body holds a literal value. */
@@ -937,6 +1075,8 @@ export function importTerraformFiles(
     set("max_replicas", litAt(b, "max_size") ?? litAt(b, "max_capacity"));
     if (count && lit(count.value) === undefined) set("count", "dynamic");
     if (b.attributes.some((x) => x.name === "for_each")) set("for_each", "true");
+    const pitr = boolAt(b, "point_in_time_recovery.enabled");
+    if (pitr !== undefined) set("pitr", String(pitr));
     const hct = litAt(b, "health_check_type");
     if (hct === "ELB") set("healthcheck", "true");
     // helper resources
@@ -962,13 +1102,26 @@ export function importTerraformFiles(
         ? undefined
         : LABEL_ATTRS.map((k) => litAt(b, k)).find((x) => x !== undefined && x !== "")) ??
       it.name;
-    const group = networkOf(it);
+    const svc =
+      it.mode === "module"
+        ? undefined
+        : serviceForTerraform(it.type, {
+            load_balancer_type: litAt(b, "load_balancer_type"),
+            engine: litAt(b, "engine"),
+            launch_type: litAt(b, "launch_type"),
+          });
+    const group =
+      networkOf(it) ??
+      (svc && (svc.placement === "regional" || svc.placement === "regional-or-vpc")
+        ? regionGroup(it)
+        : undefined);
     nodes.push({
       key: it.key,
       label,
       subtitle: it.mode === "module" ? "module" : it.mode === "data" ? `data.${it.type}` : it.type,
       kind,
       ...(group ? { group } : {}),
+      ...(svc ? { service: svc.id } : {}),
       provenance: {
         format: "terraform",
         ref: it.key,
@@ -1105,6 +1258,16 @@ export function importTerraformFiles(
     issues.warn(
       "terraform.unknown_resource_type",
       `${unknownCount} resource(s) of unrecognised type were drawn as services: ${[...unknownTypes].slice(0, 10).join(", ")}${unknownTypes.size > 10 ? ", …" : ""}`,
+    );
+  if (regionUnknown)
+    issues.warn(
+      "terraform.aws_region_unknown",
+      'the AWS provider region is not stated literally (e.g. region = var.region); the Region container is labelled "Region (not stated)"',
+    );
+  if (untypedSubnets > 0)
+    issues.warn(
+      "terraform.subnet_tier_unknown",
+      `${untypedSubnets} AWS subnet(s) could not be classified as public, private or isolated (no map_public_ip_on_launch = true and no route table for them in the source); drawn as plain subnet boundaries`,
     );
   if (order.some((x) => x.mode === "module" && kept.has(x.key)))
     issues.warn(

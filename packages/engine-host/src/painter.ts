@@ -109,6 +109,12 @@ export interface Framing {
    * device px high: ArchFlow enlarges small labels into the free space around them. 1 = as laid out.
    */
   labelScale?: (text: string, x: number, y: number, sizePx: number) => number;
+  /**
+   * Drawn after the background and before the display list, with the world transform set (one
+   * world unit = `k` device pixels): ArchFlow draws typed infrastructure containers here, under
+   * every connector and component. Omitted = nothing is drawn (the upstream player's output).
+   */
+  underlay?: (ctx: Ctx2D, k: number) => void;
 }
 
 const markerKey = (x: number, y: number): string => `${Math.round(x * 4)},${Math.round(y * 4)}`;
@@ -165,6 +171,11 @@ export function paintFrame(
     (cw - bounds[2] * k) / 2 - bounds[0] * k,
     (ch - bounds[3] * k) / 2 - bounds[1] * k,
   );
+  if (framing.underlay) {
+    ctx.save();
+    framing.underlay(ctx, k);
+    ctx.restore();
+  }
   if (list.data.length > 0)
     drawItems(ctx, list, k, text, framing.hiddenMarkers, framing.heldNotes, framing.labelScale);
 }
