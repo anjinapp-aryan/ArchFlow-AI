@@ -33,6 +33,9 @@ the files inside a commercial application. No written permission exists. The ris
    allows `--dry-run`, which CI uses) while `licenses/ASSETS.json` carries
    `redistribution.status` other than `"approved"` for any asset. The check runs before any build
    or upload. It was run on 2026-12-12 and refused as intended, without calling Wrangler.
+   The gate exits with code 3, which the `deploy` job in `.github/workflows/ci.yml` treats as
+   "skipped": it emits a warning, publishes nothing, skips the smoke test and stays green. Any
+   other non-zero exit still fails the job.
 3. To lift the gate, record written AWS permission (or equivalent legal sign-off) in this file,
    then set `redistribution.status` to `"approved"`, with `evidence`, `approvedBy` and `date`, in
    `licenses/ASSETS.json`.

@@ -35,6 +35,8 @@ const FORBIDDEN_ACCOUNTS = {
     "shared with another project (its workers.dev subdomain is not ArchFlow's)",
 };
 
+/** Exit code when the asset licence gate stops a real deploy (see ci.yml). */
+const LICENCE_GATE_EXIT = 3;
 const dryRun = process.argv.includes("--dry-run");
 const skipBuild = process.argv.includes("--skip-build");
 const fail = (msg) => {
@@ -81,12 +83,16 @@ if (!dryRun) {
   const blocked = (inventory.assets ?? []).filter(
     (a) => a.redistribution && a.redistribution.status !== "approved",
   );
-  if (blocked.length)
-    fail(
-      `asset redistribution not approved for: ${blocked.map((a) => a.id).join(", ")}. ` +
-        "Resolve the licence (docs/audits/AWS_LICENSING_DECISION.md) and set " +
-        'redistribution.status to "approved" in licenses/ASSETS.json. No deploy was attempted.',
+  if (blocked.length) {
+    // Exit code 3 is distinct from a real failure so CI can skip the publish without going red.
+    console.error(
+      `[deploy] SKIPPED (licence gate): asset redistribution not approved for: ` +
+        `${blocked.map((a) => a.id).join(", ")}. Resolve the licence ` +
+        "(docs/audits/AWS_LICENSING_DECISION.md) and set redistribution.status to " +
+        '"approved" in licenses/ASSETS.json. No deploy was attempted.',
     );
+    process.exit(LICENCE_GATE_EXIT);
+  }
 }
 
 /** Run a fixed command (no user input reaches it), capturing stdout. */

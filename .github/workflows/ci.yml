@@ -126,8 +126,22 @@ jobs:
             echo "::error::Secret CLOUDFLARE_API_TOKEN is missing in environment 'production' (see docs/architecture/DEPLOYMENT.md)."
             exit 1
           fi
+          # Exit code 3 = licence gate (bundled AWS icons not yet approved for redistribution):
+          # nothing is published, the job stays green, and the smoke test is skipped.
+          set +e
           npm run deploy -- --skip-build
+          status=$?
+          set -e
+          if [ "$status" -eq 3 ]; then
+            echo "::warning::Deploy skipped by the licence gate (docs/audits/AWS_LICENSING_DECISION.md). The live site was not changed."
+            echo "DEPLOYED=false" >> "$GITHUB_ENV"
+          elif [ "$status" -ne 0 ]; then
+            exit "$status"
+          else
+            echo "DEPLOYED=true" >> "$GITHUB_ENV"
+          fi
       - name: Smoke test the live site (full web app end to end)
+        if: env.DEPLOYED == 'true'
         env:
           ARCHFLOW_BASE_URL: https://app.archflow-ai.workers.dev
         run: npm run smoke:live
