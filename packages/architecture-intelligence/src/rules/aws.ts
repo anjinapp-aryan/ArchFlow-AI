@@ -9,7 +9,15 @@ import type {
   CanonicalGroup,
   CanonicalNode,
 } from "@archflow/canonical-model";
-import { attr, cmp, edgeEvidence, interactionOf, nameOf, nodeEvidence, replicasOf } from "../graph-utils.ts";
+import {
+  attr,
+  cmp,
+  edgeEvidence,
+  interactionOf,
+  nameOf,
+  nodeEvidence,
+  replicasOf,
+} from "../graph-utils.ts";
 import type { Evidence, FindingNature, RuleContext, ValidationRule } from "../types.ts";
 import { facts, type RuleFinding } from "./common.ts";
 
@@ -33,8 +41,8 @@ const RELATIONAL = /^aws\.(rds|aurora)(\.|$)/;
 const DB = /^aws\.(rds|aurora|redshift|documentdb|neptune|opensearch|keyspaces|timestream)(\.|$)/;
 const CACHE = /^aws\.(elasticache|memorydb)(\.|$)/;
 const LB = /^aws\.elb(\.|$)/;
-const API_GW = /^aws\.(api-gateway|appsync)(\.|$)/;
-const APP_COMPUTE = /^aws\.(ec2|ec2-auto-scaling|ecs|ecs\.service|ecs\.task|fargate|eks|elastic-beanstalk|lightsail)$/;
+const APP_COMPUTE =
+  /^aws\.(ec2|ec2-auto-scaling|ecs|ecs\.service|ecs\.task|fargate|eks|elastic-beanstalk|lightsail)$/;
 const OUTSIDE = /^aws\.general\.(users?|client|internet|mobile-client)$/;
 /** Ways into a private subnet that do not expose it: load balancers, API front doors, NAT, private connectivity. */
 const PRIVATE_ENTRY =
@@ -49,7 +57,8 @@ const svc = (n: CanonicalNode | undefined): string => n?.service ?? "";
 const isDb = (n: CanonicalNode): boolean => DB.test(svc(n)) || (!n.service && n.kind === "db");
 const isCache = (n: CanonicalNode): boolean =>
   CACHE.test(svc(n)) || (!n.service && n.kind === "cache");
-const isLb = (n: CanonicalNode): boolean => LB.test(svc(n)) || (!n.service && n.kind === "balancer");
+const isLb = (n: CanonicalNode): boolean =>
+  LB.test(svc(n)) || (!n.service && n.kind === "balancer");
 const isOutside = (n: CanonicalNode): boolean =>
   OUTSIDE.test(svc(n)) || (!n.service && (n.kind === "user" || n.kind === "client"));
 const conf = (n: CanonicalNode, ...keys: string[]): string | undefined => {
@@ -116,13 +125,15 @@ function awsFacts(ctx: RuleContext): AwsFacts | null {
 }
 
 const tierName = (g: CanonicalGroup): string =>
-  g.kind === "aws.subnet.public" ? "public" : g.kind === "aws.subnet.private" ? "private" : "isolated";
+  g.kind === "aws.subnet.public"
+    ? "public"
+    : g.kind === "aws.subnet.private"
+      ? "private"
+      : "isolated";
 const groupText = (g: CanonicalGroup): string => `${g.kind ?? "group"} "${g.label || g.id}"`;
 
 /** One finding of the pack (nature and confidence always set). */
-function finding(
-  f: Omit<RuleFinding, "nature"> & { nature: FindingNature },
-): RuleFinding {
+function finding(f: Omit<RuleFinding, "nature"> & { nature: FindingNature }): RuleFinding {
   return f;
 }
 
@@ -142,7 +153,10 @@ export const awsHierarchy: ValidationRule = {
     const nodes = ctx.doc.diagram.nodes;
     const groups = ctx.doc.diagram.groups ?? [];
     const out: RuleFinding[] = [];
-    const add = (severity: "error" | "warning", i: { code: string; path: string; message: string }) => {
+    const add = (
+      severity: "error" | "warning",
+      i: { code: string; path: string; message: string },
+    ) => {
       if (i.code === "aws.single_az") return;
       const m = /^\/diagram\/(nodes|groups)\/(\d+)/.exec(i.path);
       const n = m?.[1] === "nodes" ? nodes[Number(m[2])] : undefined;
@@ -224,7 +238,13 @@ export const awsSubnetPlacement: ValidationRule = {
               ? direct.map((e) =>
                   edgeEvidence(e, `${nameOf(a.node.get(e.from), e.from)} calls ${name} directly`),
                 )
-              : [{ text: `no load balancer in the diagram sends traffic to ${name}`, nodeIds: [n.id], inferred: false }]),
+              : [
+                  {
+                    text: `no load balancer in the diagram sends traffic to ${name}`,
+                    nodeIds: [n.id],
+                    inferred: false,
+                  },
+                ]),
           ],
           explanation: `${name} runs in a public subnet and nothing in front of it spreads or filters traffic${direct.length ? "; clients reach the instance itself" : ""}.`,
           remediation:
@@ -305,7 +325,9 @@ export const awsLoadBalancerPlacement: ValidationRule = {
           title: "Load balancer targets in one Availability Zone",
           nodeIds: [n.id, ...targets.map((t) => t.id)],
           edgeIds: [],
-          evidence: targets.map((t) => nodeEvidence(t, `${nameOf(t, t.id)} is in ${groupText(zone)}`)),
+          evidence: targets.map((t) =>
+            nodeEvidence(t, `${nameOf(t, t.id)} is in ${groupText(zone)}`),
+          ),
           explanation: `Every target of ${name} sits in ${zone.label || zone.id}; if that zone fails, the load balancer has nothing healthy to route to.`,
           remediation:
             "Register targets in at least two Availability Zones (for example an Auto Scaling group spanning private subnets in two zones).",
@@ -347,7 +369,9 @@ export const awsAutoScalingSingleAz: ValidationRule = {
       const zones = list.map((g) => zoneOfGroup(a.h.parentOf(g.id)));
       if (zones.some((z) => z === undefined)) continue;
       if (new Set(zones.map((z) => z!.id)).size !== 1) continue;
-      const members = list.flatMap((g) => a.h.descendantNodes(g.id)).sort((x, y) => cmp(x.id, y.id));
+      const members = list
+        .flatMap((g) => a.h.descendantNodes(g.id))
+        .sort((x, y) => cmp(x.id, y.id));
       out.push(
         finding({
           severity: "warning",
@@ -362,7 +386,8 @@ export const awsAutoScalingSingleAz: ValidationRule = {
             },
           ],
           explanation: `The Auto Scaling group launches instances in one zone only; a zone outage takes the whole tier down and scaling cannot replace capacity elsewhere.`,
-          remediation: "Give the group subnets in at least two Availability Zones (VPCZoneIdentifier / vpc_zone_identifier).",
+          remediation:
+            "Give the group subnets in at least two Availability Zones (VPCZoneIdentifier / vpc_zone_identifier).",
           confidence: "high",
           nature: "check",
         }),
@@ -380,7 +405,8 @@ export const awsAutoScalingSingleAz: ValidationRule = {
           edgeIds: [],
           evidence: [nodeEvidence(n, `${nameOf(n, n.id)} is inside ${groupText(zone)} only`)],
           explanation: `${nameOf(n, n.id)} is placed in a single ${zone.kind === "aws.availability-zone" ? "Availability Zone" : "subnet (one Availability Zone)"}; a zone outage takes the whole group down.`,
-          remediation: "Give the group subnets in at least two Availability Zones (VPCZoneIdentifier / vpc_zone_identifier).",
+          remediation:
+            "Give the group subnets in at least two Availability Zones (VPCZoneIdentifier / vpc_zone_identifier).",
           confidence: "high",
           nature: "check",
         }),
@@ -410,18 +436,25 @@ export const awsDatabaseMultiAz: ValidationRule = {
     for (const n of dbs) {
       const label = `${n.label} ${n.subtitle ?? ""} ${conf(n, "role") ?? ""}`;
       if (REPLICA_WORD.test(label)) continue;
-      const stated = (conf(n, "multiAz", "multiAZ", "multi_az") ?? attr(n, "multi_az"))?.toLowerCase();
+      const stated = (
+        conf(n, "multiAz", "multiAZ", "multi_az") ?? attr(n, "multi_az")
+      )?.toLowerCase();
       if (stated !== undefined && YES.test(stated)) continue;
       if (attr(n, "multi_az")?.toLowerCase() === "false") continue;
       const zone = a.az(n)?.id ?? a.subnet(n)?.id;
-      const linked = new Set(
-        [...(a.inbound.get(n.id) ?? []).map((e) => e.from), ...(a.outbound.get(n.id) ?? []).map((e) => e.to)],
-      );
+      const linked = new Set([
+        ...(a.inbound.get(n.id) ?? []).map((e) => e.from),
+        ...(a.outbound.get(n.id) ?? []).map((e) => e.to),
+      ]);
       const standby = dbs.find((o) => {
         if (o === n || svc(o).split(".")[1] !== svc(n).split(".")[1]) return false;
         const oz = a.az(o)?.id ?? a.subnet(o)?.id;
         const otherZone = zone !== undefined && oz !== undefined && oz !== zone;
-        return otherZone && (linked.has(o.id) || REPLICA_WORD.test(`${o.label} ${o.subtitle ?? ""} ${conf(o, "role") ?? ""}`));
+        return (
+          otherZone &&
+          (linked.has(o.id) ||
+            REPLICA_WORD.test(`${o.label} ${o.subtitle ?? ""} ${conf(o, "role") ?? ""}`))
+        );
       });
       if (standby) continue;
       const name = nameOf(n, n.id);
@@ -582,13 +615,13 @@ export const awsSingleAzWorkload: ValidationRule = {
     const out: RuleFinding[] = [];
     const groups = ctx.doc.diagram.groups ?? [];
     if (groups.some((g) => g.kind === "aws.availability-zone"))
-      for (const vpc of [...groups].filter((g) => g.kind === "aws.vpc").sort((x, y) => cmp(x.id, y.id))) {
+      for (const vpc of [...groups]
+        .filter((g) => g.kind === "aws.vpc")
+        .sort((x, y) => cmp(x.id, y.id))) {
         const inside = a.h.descendantNodes(vpc.id).filter((n) => a.az(n) || a.subnet(n));
         if (inside.length === 0) continue;
         const zones = new Set(inside.map((n) => a.az(n)?.id ?? `subnet:${a.subnet(n)!.id}`));
-        if (zones.size !== 1 || ![...zones][0]!.startsWith("subnet:") === false) {
-          if (zones.size !== 1) continue;
-        }
+        if (zones.size !== 1) continue;
         const ids = inside.map((n) => n.id).sort(cmp);
         out.push(
           finding({
@@ -618,7 +651,8 @@ export const awsSingleAzWorkload: ValidationRule = {
       if (svc(n) !== "aws.ec2") continue;
       if ((a.inbound.get(n.id) ?? []).every((e) => interactionOf(e) !== "sync_request")) continue;
       if (a.h.nearestOfKind(a.h.containerOf(n), ["aws.auto-scaling-group"])) continue;
-      const declared = replicasOf(n) ?? Number(conf(n, "instances", "count", "desiredCapacity") ?? "1");
+      const declared =
+        replicasOf(n) ?? Number(conf(n, "instances", "count", "desiredCapacity") ?? "1");
       if (declared >= 2 || (counts.get(key(n)) ?? 0) > 1) continue;
       out.push(
         finding({
@@ -678,8 +712,7 @@ export const awsBackupRecovery: ValidationRule = {
     const unknown: CanonicalNode[] = [];
     for (const n of a.nodes) {
       if (!BACKUP_STORES.test(svc(n))) continue;
-      const stated =
-        conf(n, ...BACKUP_KEYS) ?? attr(n, "backup_retention") ?? attr(n, "pitr");
+      const stated = conf(n, ...BACKUP_KEYS) ?? attr(n, "backup_retention") ?? attr(n, "pitr");
       if (stated !== undefined && NO_BACKUP_VALUE.test(stated)) {
         out.push(
           finding({

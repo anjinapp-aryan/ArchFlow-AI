@@ -11,7 +11,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
@@ -41,20 +41,31 @@ const common = {
   logLevel: "warning",
   target: "es2022",
 };
+// The app is an ES module with code splitting: the AWS importer (service catalogue,
+// CloudFormation, Terraform/draw.io AWS service ids) is a dynamic `import()` that becomes its own
+// chunk, fetched only when an AWS source is imported. Same-origin module scripts and dynamic
+// imports are allowed by `script-src 'self'`; nothing is inline.
 const js = await build({
   ...common,
-  entryPoints: [join(here, "src", "main.ts")],
-  format: "iife",
+  entryPoints: { app: join(here, "src", "main.ts") },
+  format: "esm",
+  splitting: true,
+  outdir: join(dist, "assets"),
+  entryNames: "[name]",
+  chunkNames: "chunk-[hash]",
   loader: { ".txt": "text", ".mmd": "text", ".drawio": "text", ".puml": "text" },
   define: { "process.env.NODE_ENV": '"production"' },
 });
 const css = await build({ ...common, entryPoints: [join(here, "src", "styles.css")] });
-const appJs = js.outputFiles[0].contents;
+const entryOut = js.outputFiles.find((f) => f.path.endsWith(`${sep}app.js`));
+const chunkOuts = js.outputFiles.filter((f) => f !== entryOut);
+const appJs = entryOut.contents;
 const appCss = css.outputFiles[0].contents;
-if (/\beval\(|new Function\(/.test(Buffer.from(appJs).toString("utf8"))) {
-  console.error("[web] the app bundle contains eval/new Function - refusing to build");
-  process.exit(1);
-}
+for (const f of js.outputFiles)
+  if (/\beval\(|new Function\(/.test(Buffer.from(f.contents).toString("utf8"))) {
+    console.error(`[web] ${f.path} contains eval/new Function - refusing to build`);
+    process.exit(1);
+  }
 const engine = readFileSync(engineSrc);
 const files = {
   APP: `assets/app-${hash8(appJs)}.js`,
@@ -62,11 +73,18 @@ const files = {
   ENGINE: `assets/engine-${hash8(engine)}.js`,
 };
 writeFileSync(join(dist, files.APP), appJs);
+// chunks keep the content-hashed names esbuild gave them (the app imports them by relative path)
+for (const f of chunkOuts) {
+  const name = `assets/${basename(f.path)}`;
+  writeFileSync(join(dist, name), f.contents);
+  files[`CHUNK:${basename(f.path)}`] = name;
+}
 writeFileSync(join(dist, files.CSS), appCss);
 writeFileSync(join(dist, files.ENGINE), engine);
 
 let html = readFileSync(join(here, "index.html"), "utf8");
-for (const [k, v] of Object.entries(files)) html = html.replace(`{{${k}}}`, v);
+for (const [k, v] of Object.entries(files))
+  if (!k.startsWith("CHUNK:")) html = html.replace(`{{${k}}}`, v);
 if (/\{\{[A-Z]+\}\}/.test(html)) throw new Error("unfilled placeholder in index.html");
 writeFileSync(join(dist, "index.html"), html);
 for (const f of readdirSync(join(here, "public")))

@@ -1,6 +1,7 @@
 import type { CanonicalDocument } from "@archflow/canonical-model";
 import { cmp } from "./graph-utils.ts";
 import { dependencyCycle, excessiveFanIn, excessiveFanOut } from "./rules/dependency.ts";
+import { AWS_RULES } from "./rules/aws.ts";
 import { infrastructureInconsistency } from "./rules/infrastructure.ts";
 import { singlePointOfFailure } from "./rules/resilience.ts";
 import {
@@ -41,6 +42,7 @@ export const VALIDATION_RULES: readonly ValidationRule[] = [
   privilegedWorkload,
   inlineSecret,
   unencryptedStore,
+  ...AWS_RULES,
 ];
 
 export interface ValidateOptions {
@@ -82,6 +84,7 @@ export function validateArchitecture(
         explanation: raw.explanation,
         remediation: raw.remediation,
         confidence: raw.confidence,
+        nature: raw.nature ?? rule.nature ?? "check",
       });
     }
   }

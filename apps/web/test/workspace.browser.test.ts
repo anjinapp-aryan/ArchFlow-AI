@@ -183,6 +183,7 @@ describe("workspace (production build)", () => {
     const side0 = await rect(page, "#sidebar");
     // arrow keys on the tablist move between tabs
     await page.focus("#side-tab-diagram");
+    await page.keyboard.press("ArrowRight"); // the AWS "Build" tab sits between Diagram and Scenario
     await page.keyboard.press("ArrowRight");
     expect(await page.$eval("#side-tab-scenario", (e) => e.getAttribute("aria-selected"))).toBe(
       "true",

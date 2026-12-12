@@ -20,6 +20,7 @@ import {
   type ImportResult,
 } from "./common.ts";
 import { inferImportedKind, kindFromIcon, parseKindName, serviceFromIcon } from "./kinds.ts";
+import { loadAwsImporter } from "./aws-loader.ts";
 import { drawioAnchor } from "./drawio-anchors.ts";
 import { XmlError, childrenNamed, firstChild, parseXml, type XmlElement } from "./xml.ts";
 
@@ -130,6 +131,7 @@ export async function importDrawio(
     return { ok: false, errors: issues.errors, warnings: issues.warnings };
   }
   let model: XmlElement | undefined;
+  let scanned = text; // the diagram XML as stored (decoded when the page is compressed)
   let pageName: string | undefined;
   let pageId: string | undefined;
   if (root.name === "mxGraphModel") model = root;
@@ -156,6 +158,7 @@ export async function importDrawio(
     if (!model && page.text.length > 0) {
       try {
         const xml = await inflatePage(page.text);
+        scanned = xml;
         model = parseXml(xml);
         if (model.name !== "mxGraphModel") model = undefined;
       } catch (e) {
@@ -172,6 +175,9 @@ export async function importDrawio(
     issues.error("drawio.no_model", "no <mxGraphModel> found (is this a draw.io file?)");
     return { ok: false, errors: issues.errors, warnings: issues.warnings };
   }
+  // draw.io AWS4 icons -> AWS service ids need the lazily loaded AWS importer (the diagram may
+  // have been compressed, so look at the decoded model, not at `text`)
+  if (/mxgraph\.aws4\./.test(scanned)) await loadAwsImporter();
   const rootEl = firstChild(model, "root");
   if (!rootEl) {
     issues.error("drawio.no_model", "<mxGraphModel> has no <root>");

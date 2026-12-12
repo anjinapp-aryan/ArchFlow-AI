@@ -97,6 +97,21 @@ items.push(
     join(root, "scripts", "license-sources", "drawio-44dc33fb-LICENSE.txt"),
     "draw.io (jgraph/drawio 44dc33fb1ec64c9675b4346e667191a4e0de24de) - shape-library style names (icon-to-kind table) and the ported connection-point algorithm (drawio-anchors.ts); see THIRD_PARTY_NOTICES.md",
   ],
+  [
+    "diagram-as-code-Apache-2.0.txt",
+    join(root, "scripts", "license-sources", "diagram-as-code-8df0cb8d-LICENSE.txt"),
+    "awslabs/diagram-as-code 8df0cb8d - CloudFormation resource type to service table (aws-architecture catalog); see THIRD_PARTY_NOTICES.md",
+  ],
+  [
+    "diagram-as-code-NOTICE.txt",
+    join(root, "scripts", "license-sources", "diagram-as-code-8df0cb8d-NOTICE.txt"),
+    "NOTICE file of awslabs/diagram-as-code 8df0cb8d",
+  ],
+  [
+    "diagramon-MIT.txt",
+    join(root, "scripts", "license-sources", "diagramon-456599a0-LICENSE.txt"),
+    "dataengileb/diagramon 456599a0 - AWS service catalogue structure (aws-architecture catalog); see THIRD_PARTY_NOTICES.md",
+  ],
 );
 
 // Upstream checkouts carry platform line endings (CRLF on Windows with core.autocrlf), so copy

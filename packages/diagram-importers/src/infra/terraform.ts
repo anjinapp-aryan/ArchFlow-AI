@@ -1,5 +1,5 @@
-import { serviceForTerraform } from "@archflow/aws-architecture";
 import type { CanonicalNode, GroupKind } from "@archflow/canonical-model";
+import { awsImporter } from "../aws-loader.ts";
 import {
   Issues,
   MAX_INPUT_CHARS,
@@ -95,8 +95,6 @@ const SECURITY_GROUP = /^aws_(default_)?security_group$/;
 
 /** Checked before the component tables. */
 const PLUMBING: RegExp[] = [
-  // AWS
-  /^aws_(iam|route|route_table|main_route_table|internet_gateway|egress_only_internet_gateway|nat_gateway|eip|vpc_endpoint|vpc_peering|network_acl|network_interface|key_pair|kms|acm|cloudwatch_log|cloudwatch_metric_alarm|cloudwatch_dashboard|ssm|secretsmanager|lb_listener|alb_listener|lb_target_group|alb_target_group|lb_cookie|launch_template|launch_configuration|db_subnet_group|db_parameter_group|db_option_group|rds_cluster_parameter_group|rds_cluster_instance|docdb_subnet_group|docdb_cluster_instance|neptune_subnet_group|neptune_cluster_instance|elasticache_subnet_group|elasticache_parameter_group|memorydb_subnet_group|ecs_cluster|ecs_task_definition|ecs_capacity_provider|ecs_cluster_capacity_providers|lambda_permission|lambda_event_source_mapping|lambda_layer_version|lambda_alias|lambda_function_url|sns_topic_subscription|sns_topic_policy|sqs_queue_policy|sqs_queue_redrive|s3_bucket_|s3_object|cloudwatch_event_target|route53_zone|wafv2_web_acl_association|autoscaling_policy|autoscaling_attachment|autoscaling_schedule|appautoscaling|security_group_rule|vpc_security_group_|vpc_dhcp|default_route_table|default_network_acl|flow_log|placement_group|volume_attachment|ebs_snapshot|ami|ecr_lifecycle|ecr_repository_policy|cloudfront_origin_access|cloudfront_cache_policy|cloudfront_origin_request_policy|cloudfront_response_headers_policy|cloudfront_function|eks_addon|eks_access|apigatewayv2_(?!api$)|api_gateway_(?!rest_api$))/,
   // Azure
   /^azurerm_(network_interface|public_ip|network_security|role_assignment|role_definition|key_vault|private_endpoint|private_dns|dns_|lb_|service_plan|app_service_plan|storage_container|storage_blob|user_assigned_identity|log_analytics|application_insights|monitor_|route_table|route$|nat_gateway|management_lock|subnet_)/,
   // GCP
@@ -182,6 +180,7 @@ function classify(type: string): Role {
   // explicit component types win over the generic suffix rules (e.g. aws_s3_bucket vs aws_s3_bucket_policy)
   for (const [re, kind] of COMPONENT) if (re.test(type)) return { role: "component", kind };
   for (const re of PLUMBING) if (re.test(type)) return { role: "plumbing" };
+  if (awsImporter()?.isPlumbing(type)) return { role: "plumbing" };
   return { role: "unknown" };
 }
 
@@ -1105,7 +1104,7 @@ export function importTerraformFiles(
     const svc =
       it.mode === "module"
         ? undefined
-        : serviceForTerraform(it.type, {
+        : awsImporter()?.serviceForTerraform(it.type, {
             load_balancer_type: litAt(b, "load_balancer_type"),
             engine: litAt(b, "engine"),
             launch_type: litAt(b, "launch_type"),

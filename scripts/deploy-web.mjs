@@ -74,6 +74,21 @@ if (typeof account !== "string" || !/^[0-9a-f]{32}$/.test(account))
 if (FORBIDDEN_ACCOUNTS[account])
   fail(`account ${account} is ${FORBIDDEN_ACCOUNTS[account]}; ArchFlow must use its own account.`);
 
+// Licensing gate: bundled third-party assets whose redistribution is not approved must never be
+// published. A dry run (CI) still validates the upload. See docs/audits/AWS_LICENSING_DECISION.md.
+if (!dryRun) {
+  const inventory = JSON.parse(readFileSync(resolve(root, "licenses/ASSETS.json"), "utf8"));
+  const blocked = (inventory.assets ?? []).filter(
+    (a) => a.redistribution && a.redistribution.status !== "approved",
+  );
+  if (blocked.length)
+    fail(
+      `asset redistribution not approved for: ${blocked.map((a) => a.id).join(", ")}. ` +
+        "Resolve the licence (docs/audits/AWS_LICENSING_DECISION.md) and set " +
+        'redistribution.status to "approved" in licenses/ASSETS.json. No deploy was attempted.',
+    );
+}
+
 /** Run a fixed command (no user input reaches it), capturing stdout. */
 const run = (label, r) => {
   process.stdout.write(r.stdout ?? "");

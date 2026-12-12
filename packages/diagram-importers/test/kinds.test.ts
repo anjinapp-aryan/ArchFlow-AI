@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { loadAwsImporter } from "../src/aws-loader.ts";
 import {
   IMPORT_INFERRED_KINDS,
   inferImportedKind,
@@ -7,6 +8,9 @@ import {
   parseKindName,
   parseStyle,
 } from "../src/index.ts";
+
+// AWS4 icon names live in the lazily loaded AWS importer
+await loadAwsImporter();
 
 const style = (s: string): Map<string, string> => parseStyle(s).map;
 

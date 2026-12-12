@@ -9,6 +9,7 @@ import {
   awsUnderlay,
   canvasMeasure,
   createAwsScene,
+  legendLayoutFor,
   paintAwsOverlay,
   type AwsStyleChoice,
 } from "../src/aws-render.ts";
@@ -51,6 +52,7 @@ async function render(
   width: number,
   height: number,
   choice: AwsStyleChoice,
+  withLegend = false,
 ): Promise<RenderResult> {
   const doc = JSON.parse(docJson) as CanonicalDocument;
   const { host, text } = await setup(engineJson);
@@ -63,7 +65,8 @@ async function render(
   const info = host.loaded!;
   const background = info.background || "#0a111f";
   const mode = awsMode(background, choice);
-  const bounds = contentBounds(info.bounds, scene);
+  const view = withLegend ? { compact: "auto" as const } : undefined;
+  const bounds = contentBounds(info.bounds, scene, view);
   // instrument the draws that matter
   const draws: RenderResult["draws"] = [];
   const strokes: string[] = [];
@@ -94,7 +97,16 @@ async function render(
     },
     text,
   );
-  paintAwsOverlay(ctx, { width, height, bounds }, scene, list, t, mode, background);
+  paintAwsOverlay(
+    ctx,
+    { width, height, bounds },
+    scene,
+    list,
+    t,
+    mode,
+    background,
+    legendLayoutFor(scene, info.bounds, view),
+  );
   const k = Math.min(width / bounds[2], height / bounds[3]);
   const map = {
     k,
@@ -140,7 +152,10 @@ async function images(
 }> {
   const doc = JSON.parse(docJson) as CanonicalDocument;
   const { host, text } = await setup(engineJson);
-  const scene = createAwsScene(doc, canvasMeasure(document.createElement("canvas").getContext("2d")!))!;
+  const scene = createAwsScene(
+    doc,
+    canvasMeasure(document.createElement("canvas").getContext("2d")!),
+  )!;
   const req = { engine: host, text, at: t, aws: scene, scale: 2 };
   const png = await exportPng(req);
   const bmp = await createImageBitmap(png);

@@ -75,6 +75,37 @@ async function prepared(
   };
 }
 
+describe("AWS legend on the canvas", () => {
+  for (const mode of ["light", "dark"] as const)
+    it.each(AWS_FIXTURE_IDS.map((id) => [id]))("fixture %s draws a legend (%s)", async (id) => {
+      const p = await prepared(id as AwsFixtureId, mode);
+      const call = (legend: boolean) =>
+        page.evaluate(
+          (doc, engine, t, m, l) =>
+            (
+              globalThis as unknown as {
+                AwsTest: { render(...a: unknown[]): Promise<unknown> };
+              }
+            ).AwsTest.render(doc, engine, t, 1600, 1200, m, l),
+          p.doc,
+          p.engine,
+          p.t,
+          mode,
+          legend,
+        ) as Promise<{ png: string; draws: unknown[]; bounds: number[] }>;
+      const plain = await call(false);
+      const withLegend = await call(true);
+      writeFileSync(
+        join(shots, `${id}-${mode}-legend.png`),
+        Buffer.from(withLegend.png.replace(/^data:image\/png;base64,/, ""), "base64"),
+      );
+      // the legend adds icons (one per listed service and container icon) and height
+      expect(withLegend.draws.length).toBeGreaterThan(plain.draws.length);
+      expect(withLegend.bounds[3]!).toBeGreaterThan(plain.bounds[3]!);
+      expect(withLegend.png).not.toBe(plain.png);
+    });
+});
+
 describe.each(AWS_FIXTURE_IDS.map((id) => [id]))("AWS fixture %s", (id) => {
   for (const mode of ["light", "dark"] as const)
     it(`renders professionally (${mode})`, async () => {
@@ -132,45 +163,41 @@ describe.each(AWS_FIXTURE_IDS.map((id) => [id]))("AWS fixture %s", (id) => {
               `${labels[i]!.id} / ${labels[j]!.id}`,
             ).toBe(false);
         for (const ic of icons)
-          expect(overlaps(labels[i]!.box, ic.box), `${labels[i]!.id} on icon ${ic.id}`).toBe(
-            false,
-          );
+          expect(overlaps(labels[i]!.box, ic.box), `${labels[i]!.id} on icon ${ic.id}`).toBe(false);
       }
       for (const c of res.containers)
         for (const t of res.tiles) {
           expect(overlaps(c.label, t.iconBox), `${c.id} label on ${t.id}`).toBe(false);
-          for (const l of t.lines) expect(overlaps(c.label, l), `${c.id} label on ${t.id}`).toBe(false);
+          for (const l of t.lines)
+            expect(overlaps(c.label, l), `${c.id} label on ${t.id}`).toBe(false);
         }
     });
 });
 
 describe("AWS image export", () => {
-  it.each(AWS_FIXTURE_IDS.map((id) => [id]))(
-    "PNG and SVG of fixture %s",
-    async (id) => {
-      const p = await prepared(id, "light");
-      const r = (await page.evaluate(
-        (doc, engine, t) =>
-          (
-            globalThis as unknown as {
-              AwsTest: { images(...a: unknown[]): Promise<unknown> };
-            }
-          ).AwsTest.images(doc, engine, t),
-        p.doc,
-        p.engine,
-        p.t,
-      )) as {
-        png: { size: number; type: string; width: number; height: number };
-        svg: { size: number; images: number; groups: number; services: number; parseError: boolean };
-        expected: { width: number; height: number };
-      };
-      expect(r.png.type).toBe("image/png");
-      expect(r.png.size).toBeGreaterThan(10_000);
-      expect([r.png.width, r.png.height]).toEqual([r.expected.width, r.expected.height]);
-      expect(r.svg.parseError).toBe(false);
-      expect(r.svg.services).toBe(p.services);
-      expect(r.svg.groups).toBe(p.typed);
-      expect(r.svg.images).toBeGreaterThanOrEqual(p.services);
-    },
-  );
+  it.each(AWS_FIXTURE_IDS.map((id) => [id]))("PNG and SVG of fixture %s", async (id) => {
+    const p = await prepared(id, "light");
+    const r = (await page.evaluate(
+      (doc, engine, t) =>
+        (
+          globalThis as unknown as {
+            AwsTest: { images(...a: unknown[]): Promise<unknown> };
+          }
+        ).AwsTest.images(doc, engine, t),
+      p.doc,
+      p.engine,
+      p.t,
+    )) as {
+      png: { size: number; type: string; width: number; height: number };
+      svg: { size: number; images: number; groups: number; services: number; parseError: boolean };
+      expected: { width: number; height: number };
+    };
+    expect(r.png.type).toBe("image/png");
+    expect(r.png.size).toBeGreaterThan(10_000);
+    expect([r.png.width, r.png.height]).toEqual([r.expected.width, r.expected.height]);
+    expect(r.svg.parseError).toBe(false);
+    expect(r.svg.services).toBe(p.services);
+    expect(r.svg.groups).toBe(p.typed);
+    expect(r.svg.images).toBeGreaterThanOrEqual(p.services);
+  });
 });

@@ -17,9 +17,3 @@ export { importTerraform, importTerraformFiles, type TerraformOptions } from "./
 export { importKubernetes, type KubernetesOptions } from "./kubernetes.ts";
 export { importCompose, type ComposeOptions } from "./compose.ts";
 export { importOpenApi, type OpenApiOptions } from "./openapi.ts";
-export {
-  CFN_INTRINSIC_TAGS,
-  CLOUDFORMATION_LIMITS,
-  importCloudFormation,
-  type CloudFormationOptions,
-} from "./cloudformation.ts";

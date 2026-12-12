@@ -7,9 +7,11 @@ import type { Timeline } from "./overlay.ts";
 import {
   awsMode,
   awsUnderlay,
+  legendLayoutFor,
   paintAwsOverlay,
   type AwsScene,
   type AwsStyleChoice,
+  type LegendView,
 } from "./aws-render.ts";
 
 /**
@@ -38,6 +40,8 @@ export interface ExportRequest {
   timeline?: Timeline;
   /** AWS containers, icons and step badges (as in playback). */
   aws?: AwsScene;
+  /** Legend below the diagram (undefined = none). The camera plan must come from the same view. */
+  legend?: LegendView;
   awsStyle?: AwsStyleChoice;
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
@@ -230,7 +234,8 @@ export async function exportVideo(req: ExportRequest): Promise<Blob> {
   const frameUs = 1_000_000 / fps;
   const durationMs = req.timeline?.durationMs ?? info.durationMs;
   const total = exportFrameCount(durationMs, fps);
-  const content = contentBounds(info.bounds, req.aws);
+  const content = contentBounds(info.bounds, req.aws, req.legend);
+  const legend = legendLayoutFor(req.aws, info.bounds, req.legend);
   const background = info.background || "#0a111f";
   const mode = awsMode(background, req.awsStyle);
   const underlay = awsUnderlay(req.aws, mode);
@@ -262,7 +267,17 @@ export async function exportVideo(req: ExportRequest): Promise<Blob> {
         },
         text,
       );
-      if (req.aws) paintAwsOverlay(ctx, { width, height, bounds }, req.aws, list, at, mode, background);
+      if (req.aws)
+        paintAwsOverlay(
+          ctx,
+          { width, height, bounds },
+          req.aws,
+          list,
+          at,
+          mode,
+          background,
+          legend,
+        );
       req.timeline?.overlay(ctx, { width, height, bounds }, t);
       const frame = new VideoFrame(canvas, {
         timestamp: Math.round(i * frameUs),

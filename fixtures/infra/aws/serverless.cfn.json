@@ -20,7 +20,10 @@
     },
     "PrivateAAssoc": {
       "Type": "AWS::EC2::SubnetRouteTableAssociation",
-      "Properties": { "SubnetId": { "Ref": "PrivateA" }, "RouteTableId": { "Ref": "IsolatedRoutes" } }
+      "Properties": {
+        "SubnetId": { "Ref": "PrivateA" },
+        "RouteTableId": { "Ref": "IsolatedRoutes" }
+      }
     },
     "FnSg": {
       "Type": "AWS::EC2::SecurityGroup",
@@ -39,7 +42,9 @@
         "Integration": {
           "Type": "AWS_PROXY",
           "IntegrationHttpMethod": "POST",
-          "Uri": { "Fn::Sub": "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Handler.Arn}/invocations" }
+          "Uri": {
+            "Fn::Sub": "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${Handler.Arn}/invocations"
+          }
         }
       }
     },
@@ -106,7 +111,11 @@
     },
     "Worker": {
       "Type": "AWS::Lambda::Function",
-      "Properties": { "FunctionName": "order-worker", "Runtime": "python3.13", "Handler": "app.handler" }
+      "Properties": {
+        "FunctionName": "order-worker",
+        "Runtime": "python3.13",
+        "Handler": "app.handler"
+      }
     },
     "WorkerSource": {
       "Type": "AWS::Lambda::EventSourceMapping",

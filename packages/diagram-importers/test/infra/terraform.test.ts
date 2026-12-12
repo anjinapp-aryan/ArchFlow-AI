@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { CanonicalDocument } from "@archflow/canonical-model";
 import type { ImportResult } from "../../src/common.ts";
+import { loadAwsImporter } from "../../src/aws-loader.ts";
 import { importTerraform, importTerraformFiles } from "../../src/infra/terraform.ts";
+
+// the synchronous importer reads AWS service ids and plumbing types from the lazily loaded AWS
+// importer (importDiagram loads it on demand)
+await loadAwsImporter();
 
 const DIR = new URL("../../../../fixtures/infra/terraform/", import.meta.url);
 const fixture = (name: string): string => readFileSync(new URL(name, DIR), "utf8");

@@ -8,7 +8,7 @@ import {
   type CameraPlan,
   type EndingSummary,
 } from "@archflow/renderer-adapter";
-import { unionBounds, type AwsScene } from "./aws-render.ts";
+import { legendLayoutFor, unionBounds, type AwsScene, type LegendView } from "./aws-render.ts";
 
 /**
  * The world rectangle painted at instant `t`, shared by playback and video export so both frame
@@ -25,10 +25,21 @@ export function cameraFrameBounds(
 
 /**
  * The world rectangle of everything a frame shows: the engine's content (`bounds`) and, for AWS
- * diagrams, ArchFlow's containers, tiles and badges. Shared by playback and every export.
+ * diagrams, ArchFlow's containers, tiles and badges, plus the legend below them when `legend` is
+ * given (so the camera and every export frame it and it never overlaps the diagram). Shared by
+ * playback and every export.
  */
-export function contentBounds(engine: Bounds, aws: AwsScene | undefined): Bounds {
-  return aws ? unionBounds(engine, aws.layout.bounds) : engine;
+export function contentBounds(
+  engine: Bounds,
+  aws: AwsScene | undefined,
+  legend?: LegendView,
+): Bounds {
+  if (!aws) return engine;
+  const base = unionBounds(engine, aws.layout.bounds);
+  const l = legendLayoutFor(aws, engine, legend);
+  if (!l) return base;
+  const [lx, ly, lw, lh] = l.bounds;
+  return unionBounds(base, [lx, ly, lw, lh], 8);
 }
 
 /**

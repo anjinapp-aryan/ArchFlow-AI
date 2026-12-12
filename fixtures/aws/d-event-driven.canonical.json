@@ -1,0 +1,510 @@
+{
+  "schema": "archflow/canonical@1",
+  "schemaMinor": 6,
+  "diagram": {
+    "id": "aws-d-event-driven",
+    "name": "Event-driven order processing",
+    "description": "An order API publishes events to an Amazon EventBridge bus. Rules route them to an Amazon SQS fulfillment queue and an Amazon SNS topic that fans out to further queues; failed messages go to a dead-letter queue.",
+    "nodes": [
+      {
+        "id": "client",
+        "label": "Client application",
+        "kind": "client",
+        "x": 40,
+        "y": 324,
+        "w": 120,
+        "h": 96,
+        "service": "aws.general.client"
+      },
+      {
+        "id": "apigw",
+        "label": "Amazon API Gateway",
+        "kind": "gateway",
+        "x": 288,
+        "y": 324,
+        "w": 120,
+        "h": 96,
+        "groupId": "region",
+        "service": "aws.api-gateway"
+      },
+      {
+        "id": "orders",
+        "label": "Order service",
+        "kind": "service",
+        "x": 488,
+        "y": 324,
+        "w": 120,
+        "h": 96,
+        "groupId": "region",
+        "service": "aws.lambda"
+      },
+      {
+        "id": "bus",
+        "label": "Amazon EventBridge",
+        "subtitle": "Event bus",
+        "kind": "queue",
+        "x": 688,
+        "y": 324,
+        "w": 120,
+        "h": 96,
+        "groupId": "region",
+        "service": "aws.eventbridge"
+      },
+      {
+        "id": "q-fulfil",
+        "label": "Fulfillment queue",
+        "kind": "queue",
+        "x": 888,
+        "y": 256,
+        "w": 120,
+        "h": 96,
+        "groupId": "region",
+        "service": "aws.sqs"
+      },
+      {
+        "id": "topic",
+        "label": "Notifications topic",
+        "kind": "queue",
+        "x": 888,
+        "y": 392,
+        "w": 120,
+        "h": 96,
+        "groupId": "region",
+        "service": "aws.sns"
+      },
+      {
+        "id": "fulfil",
+        "label": "Fulfillment function",
+        "kind": "service",
+        "x": 1088,
+        "y": 120,
+        "w": 120,
+        "h": 96,
+        "groupId": "region",
+        "service": "aws.lambda"
+      },
+      {
+        "id": "dlq",
+        "label": "Dead-letter queue",
+        "kind": "queue",
+        "x": 1088,
+        "y": 256,
+        "w": 120,
+        "h": 96,
+        "groupId": "region",
+        "service": "aws.sqs"
+      },
+      {
+        "id": "q-email",
+        "label": "Email queue",
+        "kind": "queue",
+        "x": 1088,
+        "y": 392,
+        "w": 120,
+        "h": 96,
+        "groupId": "region",
+        "service": "aws.sqs"
+      },
+      {
+        "id": "q-analytics",
+        "label": "Analytics queue",
+        "kind": "queue",
+        "x": 1088,
+        "y": 528,
+        "w": 120,
+        "h": 96,
+        "groupId": "region",
+        "service": "aws.sqs"
+      },
+      {
+        "id": "email",
+        "label": "Email function",
+        "kind": "service",
+        "x": 1288,
+        "y": 392,
+        "w": 120,
+        "h": 96,
+        "groupId": "region",
+        "service": "aws.lambda"
+      },
+      {
+        "id": "analytics",
+        "label": "Analytics function",
+        "kind": "service",
+        "x": 1288,
+        "y": 528,
+        "w": 120,
+        "h": 96,
+        "groupId": "region",
+        "service": "aws.lambda"
+      }
+    ],
+    "edges": [
+      {
+        "id": "e-client-api",
+        "from": "client",
+        "to": "apigw",
+        "label": "POST /orders",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "step": 1
+      },
+      {
+        "id": "e-api-orders",
+        "from": "apigw",
+        "to": "orders",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "step": 2
+      },
+      {
+        "id": "e-orders-bus",
+        "from": "orders",
+        "to": "bus",
+        "label": "PutEvents",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "async_message",
+        "step": 3
+      },
+      {
+        "id": "e-bus-fulfil",
+        "from": "bus",
+        "to": "q-fulfil",
+        "label": "Rule: OrderPlaced",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "async_message",
+        "step": 4,
+        "waypoints": [
+          {
+            "x": 848,
+            "y": 356
+          },
+          {
+            "x": 848,
+            "y": 304
+          }
+        ]
+      },
+      {
+        "id": "e-bus-topic",
+        "from": "bus",
+        "to": "topic",
+        "label": "Rule: notify",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "async_message",
+        "waypoints": [
+          {
+            "x": 848,
+            "y": 388
+          },
+          {
+            "x": 848,
+            "y": 440
+          }
+        ]
+      },
+      {
+        "id": "e-qf-fulfil",
+        "from": "q-fulfil",
+        "to": "fulfil",
+        "label": "Poll",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "async_message",
+        "step": 5,
+        "waypoints": [
+          {
+            "x": 1048,
+            "y": 288
+          },
+          {
+            "x": 1048,
+            "y": 168
+          }
+        ]
+      },
+      {
+        "id": "e-qf-dlq",
+        "from": "q-fulfil",
+        "to": "dlq",
+        "label": "After 3 failed receives",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "dashed",
+        "routing": "orthogonal",
+        "interaction": "async_message"
+      },
+      {
+        "id": "e-topic-email",
+        "from": "topic",
+        "to": "q-email",
+        "label": "Fan-out",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "async_message"
+      },
+      {
+        "id": "e-topic-analytics",
+        "from": "topic",
+        "to": "q-analytics",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "async_message",
+        "waypoints": [
+          {
+            "x": 1048,
+            "y": 456
+          },
+          {
+            "x": 1048,
+            "y": 576
+          }
+        ]
+      },
+      {
+        "id": "e-qe-email",
+        "from": "q-email",
+        "to": "email",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "async_message"
+      },
+      {
+        "id": "e-qa-analytics",
+        "from": "q-analytics",
+        "to": "analytics",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "async_message"
+      }
+    ],
+    "groups": [
+      {
+        "id": "cloud",
+        "label": "AWS Cloud",
+        "kind": "aws.cloud",
+        "frame": {
+          "x": 240,
+          "y": 40,
+          "w": 1216,
+          "h": 632
+        }
+      },
+      {
+        "id": "region",
+        "label": "Region us-east-1",
+        "parentId": "cloud",
+        "kind": "aws.region",
+        "frame": {
+          "x": 264,
+          "y": 80,
+          "w": 1168,
+          "h": 568
+        }
+      }
+    ]
+  },
+  "scenario": {
+    "id": "aws-d-event-driven-scenario",
+    "name": "Event-driven order processing",
+    "diagramId": "aws-d-event-driven",
+    "durationMs": 5000,
+    "flows": [
+      {
+        "id": "order",
+        "label": "Place order"
+      },
+      {
+        "id": "fulfillment",
+        "label": "Fulfillment",
+        "parentFlowId": "order"
+      },
+      {
+        "id": "notify",
+        "label": "Notifications fan-out",
+        "parentFlowId": "order"
+      }
+    ],
+    "events": [
+      {
+        "type": "packet",
+        "id": "d.req1",
+        "t": 0,
+        "durationMs": 500,
+        "flowId": "order",
+        "from": "client",
+        "to": "apigw",
+        "edgeId": "e-client-api",
+        "variant": "request",
+        "label": "POST /orders"
+      },
+      {
+        "type": "packet",
+        "id": "d.req2",
+        "t": 600,
+        "durationMs": 500,
+        "flowId": "order",
+        "from": "apigw",
+        "to": "orders",
+        "edgeId": "e-api-orders",
+        "variant": "request"
+      },
+      {
+        "type": "packet",
+        "id": "d.evt",
+        "t": 1200,
+        "durationMs": 500,
+        "flowId": "order",
+        "from": "orders",
+        "to": "bus",
+        "edgeId": "e-orders-bus",
+        "variant": "event",
+        "label": "OrderPlaced"
+      },
+      {
+        "type": "packet",
+        "id": "d.res2",
+        "t": 1800,
+        "durationMs": 500,
+        "flowId": "order",
+        "from": "orders",
+        "to": "apigw",
+        "edgeId": "e-api-orders",
+        "variant": "response",
+        "respondsTo": "d.req2"
+      },
+      {
+        "type": "packet",
+        "id": "d.f1",
+        "t": 1800,
+        "durationMs": 500,
+        "flowId": "fulfillment",
+        "from": "bus",
+        "to": "q-fulfil",
+        "edgeId": "e-bus-fulfil",
+        "variant": "event"
+      },
+      {
+        "type": "packet",
+        "id": "d.n1",
+        "t": 1800,
+        "durationMs": 500,
+        "flowId": "notify",
+        "from": "bus",
+        "to": "topic",
+        "edgeId": "e-bus-topic",
+        "variant": "event"
+      },
+      {
+        "type": "packet",
+        "id": "d.res1",
+        "t": 2400,
+        "durationMs": 500,
+        "flowId": "order",
+        "from": "apigw",
+        "to": "client",
+        "edgeId": "e-client-api",
+        "variant": "response",
+        "respondsTo": "d.req1",
+        "label": "202 Accepted"
+      },
+      {
+        "type": "packet",
+        "id": "d.f2",
+        "t": 2400,
+        "durationMs": 500,
+        "flowId": "fulfillment",
+        "from": "q-fulfil",
+        "to": "fulfil",
+        "edgeId": "e-qf-fulfil",
+        "variant": "error",
+        "label": "Processing failed"
+      },
+      {
+        "type": "packet",
+        "id": "d.n2",
+        "t": 2400,
+        "durationMs": 500,
+        "flowId": "notify",
+        "from": "topic",
+        "to": "q-email",
+        "edgeId": "e-topic-email",
+        "variant": "event"
+      },
+      {
+        "type": "packet",
+        "id": "d.n4",
+        "t": 2400,
+        "durationMs": 500,
+        "flowId": "notify",
+        "from": "topic",
+        "to": "q-analytics",
+        "edgeId": "e-topic-analytics",
+        "variant": "event"
+      },
+      {
+        "type": "packet",
+        "id": "d.f3",
+        "t": 3000,
+        "durationMs": 500,
+        "flowId": "fulfillment",
+        "from": "q-fulfil",
+        "to": "dlq",
+        "edgeId": "e-qf-dlq",
+        "variant": "event",
+        "fallbackOf": "d.f2",
+        "label": "Moved to DLQ"
+      },
+      {
+        "type": "packet",
+        "id": "d.n3",
+        "t": 3000,
+        "durationMs": 500,
+        "flowId": "notify",
+        "from": "q-email",
+        "to": "email",
+        "edgeId": "e-qe-email",
+        "variant": "event"
+      },
+      {
+        "type": "packet",
+        "id": "d.n5",
+        "t": 3000,
+        "durationMs": 500,
+        "flowId": "notify",
+        "from": "q-analytics",
+        "to": "analytics",
+        "edgeId": "e-qa-analytics",
+        "variant": "event"
+      }
+    ]
+  },
+  "presentation": {
+    "theme": "light"
+  }
+}

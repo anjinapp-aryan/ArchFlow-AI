@@ -175,7 +175,10 @@ export function parseYamlStream(
     }
     for (const w of doc.warnings)
       if (!rewritten?.has(/^Unresolved tag: !(\w+)/.exec(w.message)?.[1] ?? ""))
-        issues.warnOnce(`${format}.yaml_warning`, `YAML: ${w.message.split("\n")[0]!.slice(0, 200)}`);
+        issues.warnOnce(
+          `${format}.yaml_warning`,
+          `YAML: ${w.message.split("\n")[0]!.slice(0, 200)}`,
+        );
     let value: unknown;
     try {
       value = doc.toJS({ maxAliasCount: YAML_LIMITS.maxAliasCount });

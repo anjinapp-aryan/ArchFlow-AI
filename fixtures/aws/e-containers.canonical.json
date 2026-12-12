@@ -1,0 +1,758 @@
+{
+  "schema": "archflow/canonical@1",
+  "schemaMinor": 6,
+  "diagram": {
+    "id": "aws-e-containers",
+    "name": "Containerised application on Amazon ECS with AWS Fargate",
+    "description": "An Application Load Balancer in public subnets routes to Amazon ECS services running as AWS Fargate tasks in private subnets, which use Amazon ElastiCache and a Multi-AZ Amazon RDS database in private data subnets. Images come from Amazon ECR.",
+    "nodes": [
+      {
+        "id": "users",
+        "label": "Users",
+        "kind": "user",
+        "x": 40,
+        "y": 160,
+        "w": 120,
+        "h": 96,
+        "service": "aws.general.users"
+      },
+      {
+        "id": "igw",
+        "label": "Internet gateway",
+        "kind": "gateway",
+        "x": 648,
+        "y": 160,
+        "w": 120,
+        "h": 96,
+        "groupId": "vpc",
+        "service": "aws.vpc.internet-gateway"
+      },
+      {
+        "id": "alb",
+        "label": "Application Load Balancer",
+        "kind": "balancer",
+        "x": 648,
+        "y": 520,
+        "w": 120,
+        "h": 96,
+        "groupId": "vpc",
+        "service": "aws.elb.alb"
+      },
+      {
+        "id": "ecr",
+        "label": "Amazon ECR",
+        "kind": "document",
+        "x": 1208,
+        "y": 688,
+        "w": 120,
+        "h": 96,
+        "groupId": "region",
+        "service": "aws.ecr"
+      },
+      {
+        "id": "nat-a",
+        "label": "NAT gateway",
+        "kind": "gateway",
+        "x": 440,
+        "y": 368,
+        "w": 120,
+        "h": 96,
+        "groupId": "pub-a",
+        "service": "aws.vpc.nat-gateway"
+      },
+      {
+        "id": "task-a",
+        "label": "Orders service",
+        "subtitle": "Fargate task",
+        "kind": "service",
+        "x": 440,
+        "y": 688,
+        "w": 120,
+        "h": 96,
+        "groupId": "app-a",
+        "service": "aws.fargate"
+      },
+      {
+        "id": "nat-b",
+        "label": "NAT gateway",
+        "kind": "gateway",
+        "x": 856,
+        "y": 368,
+        "w": 120,
+        "h": 96,
+        "groupId": "pub-b",
+        "service": "aws.vpc.nat-gateway"
+      },
+      {
+        "id": "task-b",
+        "label": "Orders service",
+        "subtitle": "Fargate task",
+        "kind": "service",
+        "x": 856,
+        "y": 688,
+        "w": 120,
+        "h": 96,
+        "groupId": "app-b",
+        "service": "aws.fargate"
+      },
+      {
+        "id": "rds-a",
+        "label": "RDS primary",
+        "kind": "db",
+        "x": 360,
+        "y": 888,
+        "w": 120,
+        "h": 96,
+        "groupId": "data-a",
+        "service": "aws.rds",
+        "config": {
+          "engine": "postgres",
+          "multiAz": "true",
+          "role": "primary"
+        }
+      },
+      {
+        "id": "cache-a",
+        "label": "ElastiCache primary",
+        "kind": "cache",
+        "x": 520,
+        "y": 888,
+        "w": 120,
+        "h": 96,
+        "groupId": "data-a",
+        "service": "aws.elasticache",
+        "config": {
+          "engine": "redis",
+          "role": "primary"
+        }
+      },
+      {
+        "id": "rds-b",
+        "label": "RDS standby",
+        "kind": "db",
+        "x": 776,
+        "y": 888,
+        "w": 120,
+        "h": 96,
+        "groupId": "data-b",
+        "service": "aws.rds",
+        "config": {
+          "engine": "postgres",
+          "multiAz": "true",
+          "role": "standby"
+        }
+      },
+      {
+        "id": "cache-b",
+        "label": "ElastiCache replica",
+        "kind": "cache",
+        "x": 936,
+        "y": 888,
+        "w": 120,
+        "h": 96,
+        "groupId": "data-b",
+        "service": "aws.elasticache",
+        "config": {
+          "engine": "redis",
+          "role": "replica"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e-users-igw",
+        "from": "users",
+        "to": "igw",
+        "label": "HTTPS",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "step": 1
+      },
+      {
+        "id": "e-igw-alb",
+        "from": "igw",
+        "to": "alb",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "step": 2
+      },
+      {
+        "id": "e-alb-task-a",
+        "from": "alb",
+        "to": "task-a",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "step": 3,
+        "waypoints": [
+          {
+            "x": 688,
+            "y": 656
+          },
+          {
+            "x": 500,
+            "y": 656
+          }
+        ]
+      },
+      {
+        "id": "e-alb-task-b",
+        "from": "alb",
+        "to": "task-b",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "waypoints": [
+          {
+            "x": 728,
+            "y": 656
+          },
+          {
+            "x": 916,
+            "y": 656
+          }
+        ]
+      },
+      {
+        "id": "e-task-a-cache",
+        "from": "task-a",
+        "to": "cache-a",
+        "label": "GET",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "step": 4,
+        "waypoints": [
+          {
+            "x": 500,
+            "y": 836
+          },
+          {
+            "x": 560,
+            "y": 836
+          }
+        ]
+      },
+      {
+        "id": "e-task-a-rds",
+        "from": "task-a",
+        "to": "rds-a",
+        "label": "SQL",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "step": 5,
+        "waypoints": [
+          {
+            "x": 470,
+            "y": 836
+          },
+          {
+            "x": 400,
+            "y": 836
+          }
+        ]
+      },
+      {
+        "id": "e-task-b-cache",
+        "from": "task-b",
+        "to": "cache-a",
+        "label": "GET",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "waypoints": [
+          {
+            "x": 936,
+            "y": 836
+          },
+          {
+            "x": 600,
+            "y": 836
+          }
+        ]
+      },
+      {
+        "id": "e-task-b-rds",
+        "from": "task-b",
+        "to": "rds-a",
+        "label": "SQL",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "waypoints": [
+          {
+            "x": 896,
+            "y": 828
+          },
+          {
+            "x": 440,
+            "y": 828
+          }
+        ]
+      },
+      {
+        "id": "e-rds-replication",
+        "from": "rds-a",
+        "to": "rds-b",
+        "label": "Replication",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "dashed",
+        "routing": "orthogonal",
+        "interaction": "async_message",
+        "waypoints": [
+          {
+            "x": 420,
+            "y": 1020
+          },
+          {
+            "x": 836,
+            "y": 1020
+          }
+        ]
+      },
+      {
+        "id": "e-cache-replication",
+        "from": "cache-a",
+        "to": "cache-b",
+        "label": "Replication",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "dashed",
+        "routing": "orthogonal",
+        "interaction": "async_message",
+        "waypoints": [
+          {
+            "x": 580,
+            "y": 1056
+          },
+          {
+            "x": 996,
+            "y": 1056
+          }
+        ]
+      },
+      {
+        "id": "e-task-a-ecr",
+        "from": "task-a",
+        "to": "ecr",
+        "label": "Pull image",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "dashed",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "waypoints": [
+          {
+            "x": 530,
+            "y": 820
+          },
+          {
+            "x": 1268,
+            "y": 820
+          }
+        ]
+      },
+      {
+        "id": "e-task-b-ecr",
+        "from": "task-b",
+        "to": "ecr",
+        "label": "Pull image",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "dashed",
+        "routing": "orthogonal",
+        "interaction": "sync_request"
+      }
+    ],
+    "groups": [
+      {
+        "id": "cloud",
+        "label": "AWS Cloud",
+        "kind": "aws.cloud",
+        "frame": {
+          "x": 240,
+          "y": 40,
+          "w": 1136,
+          "h": 1064
+        }
+      },
+      {
+        "id": "region",
+        "label": "Region us-east-1",
+        "parentId": "cloud",
+        "kind": "aws.region",
+        "frame": {
+          "x": 264,
+          "y": 80,
+          "w": 1088,
+          "h": 1000
+        }
+      },
+      {
+        "id": "vpc",
+        "label": "VPC 10.0.0.0/16",
+        "parentId": "region",
+        "kind": "aws.vpc",
+        "frame": {
+          "x": 288,
+          "y": 120,
+          "w": 840,
+          "h": 936
+        }
+      },
+      {
+        "id": "az-a",
+        "label": "Availability Zone us-east-1a",
+        "parentId": "vpc",
+        "kind": "aws.availability-zone",
+        "frame": {
+          "x": 312,
+          "y": 288,
+          "w": 376,
+          "h": 744
+        }
+      },
+      {
+        "id": "pub-a",
+        "label": "Public subnet 10.0.0.0/24",
+        "parentId": "az-a",
+        "kind": "aws.subnet.public",
+        "frame": {
+          "x": 336,
+          "y": 328,
+          "w": 328,
+          "h": 160
+        }
+      },
+      {
+        "id": "app-a",
+        "label": "Private subnet (app) 10.0.2.0/24",
+        "parentId": "az-a",
+        "kind": "aws.subnet.private",
+        "frame": {
+          "x": 336,
+          "y": 648,
+          "w": 328,
+          "h": 160
+        }
+      },
+      {
+        "id": "data-a",
+        "label": "Private subnet (data) 10.0.4.0/24",
+        "parentId": "az-a",
+        "kind": "aws.subnet.private",
+        "frame": {
+          "x": 336,
+          "y": 848,
+          "w": 328,
+          "h": 160
+        }
+      },
+      {
+        "id": "az-b",
+        "label": "Availability Zone us-east-1b",
+        "parentId": "vpc",
+        "kind": "aws.availability-zone",
+        "frame": {
+          "x": 728,
+          "y": 288,
+          "w": 376,
+          "h": 744
+        }
+      },
+      {
+        "id": "pub-b",
+        "label": "Public subnet 10.0.1.0/24",
+        "parentId": "az-b",
+        "kind": "aws.subnet.public",
+        "frame": {
+          "x": 752,
+          "y": 328,
+          "w": 328,
+          "h": 160
+        }
+      },
+      {
+        "id": "app-b",
+        "label": "Private subnet (app) 10.0.3.0/24",
+        "parentId": "az-b",
+        "kind": "aws.subnet.private",
+        "frame": {
+          "x": 752,
+          "y": 648,
+          "w": 328,
+          "h": 160
+        }
+      },
+      {
+        "id": "data-b",
+        "label": "Private subnet (data) 10.0.5.0/24",
+        "parentId": "az-b",
+        "kind": "aws.subnet.private",
+        "frame": {
+          "x": 752,
+          "y": 848,
+          "w": 328,
+          "h": 160
+        }
+      }
+    ]
+  },
+  "scenario": {
+    "id": "aws-e-containers-scenario",
+    "name": "Containerised application on Amazon ECS with AWS Fargate",
+    "diagramId": "aws-e-containers",
+    "durationMs": 13000,
+    "flows": [
+      {
+        "id": "cache-miss",
+        "label": "Request with cache miss"
+      },
+      {
+        "id": "cache-hit",
+        "label": "Request with cache hit"
+      }
+    ],
+    "events": [
+      {
+        "type": "packet",
+        "id": "e.m.req1",
+        "t": 0,
+        "durationMs": 500,
+        "flowId": "cache-miss",
+        "from": "users",
+        "to": "igw",
+        "edgeId": "e-users-igw",
+        "variant": "request",
+        "label": "GET /orders/42"
+      },
+      {
+        "type": "packet",
+        "id": "e.m.req2",
+        "t": 600,
+        "durationMs": 500,
+        "flowId": "cache-miss",
+        "from": "igw",
+        "to": "alb",
+        "edgeId": "e-igw-alb",
+        "variant": "request"
+      },
+      {
+        "type": "packet",
+        "id": "e.m.req3",
+        "t": 1200,
+        "durationMs": 500,
+        "flowId": "cache-miss",
+        "from": "alb",
+        "to": "task-a",
+        "edgeId": "e-alb-task-a",
+        "variant": "request"
+      },
+      {
+        "type": "packet",
+        "id": "e.m.cache",
+        "t": 1800,
+        "durationMs": 500,
+        "flowId": "cache-miss",
+        "from": "task-a",
+        "to": "cache-a",
+        "edgeId": "e-task-a-cache",
+        "variant": "request",
+        "label": "GET order:42"
+      },
+      {
+        "type": "packet",
+        "id": "e.m.cache.res",
+        "t": 2400,
+        "durationMs": 500,
+        "flowId": "cache-miss",
+        "from": "cache-a",
+        "to": "task-a",
+        "edgeId": "e-task-a-cache",
+        "variant": "response",
+        "respondsTo": "e.m.cache",
+        "label": "Miss"
+      },
+      {
+        "type": "packet",
+        "id": "e.m.db",
+        "t": 3000,
+        "durationMs": 500,
+        "flowId": "cache-miss",
+        "from": "task-a",
+        "to": "rds-a",
+        "edgeId": "e-task-a-rds",
+        "variant": "request",
+        "label": "SELECT"
+      },
+      {
+        "type": "packet",
+        "id": "e.m.db.res",
+        "t": 3600,
+        "durationMs": 500,
+        "flowId": "cache-miss",
+        "from": "rds-a",
+        "to": "task-a",
+        "edgeId": "e-task-a-rds",
+        "variant": "response",
+        "respondsTo": "e.m.db"
+      },
+      {
+        "type": "packet",
+        "id": "e.m.res3",
+        "t": 4200,
+        "durationMs": 500,
+        "flowId": "cache-miss",
+        "from": "task-a",
+        "to": "alb",
+        "edgeId": "e-alb-task-a",
+        "variant": "response",
+        "respondsTo": "e.m.req3"
+      },
+      {
+        "type": "packet",
+        "id": "e.m.res2",
+        "t": 4800,
+        "durationMs": 500,
+        "flowId": "cache-miss",
+        "from": "alb",
+        "to": "igw",
+        "edgeId": "e-igw-alb",
+        "variant": "response",
+        "respondsTo": "e.m.req2"
+      },
+      {
+        "type": "packet",
+        "id": "e.m.res1",
+        "t": 5400,
+        "durationMs": 500,
+        "flowId": "cache-miss",
+        "from": "igw",
+        "to": "users",
+        "edgeId": "e-users-igw",
+        "variant": "response",
+        "respondsTo": "e.m.req1",
+        "label": "200 OK"
+      },
+      {
+        "type": "packet",
+        "id": "e.h.req1",
+        "t": 6400,
+        "durationMs": 500,
+        "flowId": "cache-hit",
+        "from": "users",
+        "to": "igw",
+        "edgeId": "e-users-igw",
+        "variant": "request",
+        "label": "GET /orders/42"
+      },
+      {
+        "type": "packet",
+        "id": "e.h.req2",
+        "t": 7000,
+        "durationMs": 500,
+        "flowId": "cache-hit",
+        "from": "igw",
+        "to": "alb",
+        "edgeId": "e-igw-alb",
+        "variant": "request"
+      },
+      {
+        "type": "packet",
+        "id": "e.h.req3",
+        "t": 7600,
+        "durationMs": 500,
+        "flowId": "cache-hit",
+        "from": "alb",
+        "to": "task-b",
+        "edgeId": "e-alb-task-b",
+        "variant": "request"
+      },
+      {
+        "type": "packet",
+        "id": "e.h.cache",
+        "t": 8200,
+        "durationMs": 500,
+        "flowId": "cache-hit",
+        "from": "task-b",
+        "to": "cache-a",
+        "edgeId": "e-task-b-cache",
+        "variant": "request",
+        "label": "GET order:42"
+      },
+      {
+        "type": "packet",
+        "id": "e.h.cache.res",
+        "t": 8800,
+        "durationMs": 500,
+        "flowId": "cache-hit",
+        "from": "cache-a",
+        "to": "task-b",
+        "edgeId": "e-task-b-cache",
+        "variant": "response",
+        "respondsTo": "e.h.cache",
+        "label": "Hit"
+      },
+      {
+        "type": "packet",
+        "id": "e.h.res3",
+        "t": 9400,
+        "durationMs": 500,
+        "flowId": "cache-hit",
+        "from": "task-b",
+        "to": "alb",
+        "edgeId": "e-alb-task-b",
+        "variant": "response",
+        "respondsTo": "e.h.req3"
+      },
+      {
+        "type": "packet",
+        "id": "e.h.res2",
+        "t": 10000,
+        "durationMs": 500,
+        "flowId": "cache-hit",
+        "from": "alb",
+        "to": "igw",
+        "edgeId": "e-igw-alb",
+        "variant": "response",
+        "respondsTo": "e.h.req2"
+      },
+      {
+        "type": "packet",
+        "id": "e.h.res1",
+        "t": 10600,
+        "durationMs": 500,
+        "flowId": "cache-hit",
+        "from": "igw",
+        "to": "users",
+        "edgeId": "e-users-igw",
+        "variant": "response",
+        "respondsTo": "e.h.req1",
+        "label": "200 OK"
+      }
+    ]
+  },
+  "presentation": {
+    "theme": "light"
+  }
+}

@@ -61,7 +61,10 @@ export interface AwsHierarchy {
   /** Nearest typed ancestor of a group, excluding the group itself. */
   typedParent(groupId: string): CanonicalGroup | undefined;
   /** Nearest group at or above `groupId` whose kind is one of `kinds`. */
-  nearestOfKind(groupId: string | undefined, kinds: readonly GroupKind[]): CanonicalGroup | undefined;
+  nearestOfKind(
+    groupId: string | undefined,
+    kinds: readonly GroupKind[],
+  ): CanonicalGroup | undefined;
   /** Availability Zone at or above `groupId`. */
   availabilityZoneOf(groupId: string | undefined): CanonicalGroup | undefined;
   /** VPC at or above `groupId`. */

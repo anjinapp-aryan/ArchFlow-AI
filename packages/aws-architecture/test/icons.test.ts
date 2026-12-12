@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { AWS_SERVICES } from "../src/catalog.ts";
 import { AWS_GROUP_STYLES } from "../src/groups.ts";
+import { hasIconKey } from "../src/icon-keys.ts";
 import {
   AWS_ICON_PACKAGE,
   AWS_ICON_RELEASE,
@@ -19,6 +20,17 @@ import { svgProblems } from "../../../scripts/aws-icons.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const problemsOf = svgProblems as (text: string) => string[];
+
+describe("icon key index (validator and Worker, no SVG data)", () => {
+  it("lists exactly the vendored icon keys", () => {
+    for (const k of ICON_KEYS) expect(hasIconKey(k), k).toBe(true);
+    expect(hasIconKey("service.does-not-exist")).toBe(false);
+    const keys = JSON.parse(
+      readFileSync(join(root, "packages/aws-architecture/src/icon-keys.generated.json"), "utf8"),
+    ) as string[];
+    expect(keys).toEqual([...ICON_KEYS]);
+  });
+});
 
 describe("vendored AWS icons", () => {
   it("come from Release 24 of the official package", () => {

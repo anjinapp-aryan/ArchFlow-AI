@@ -35,6 +35,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const RELEASE = "AWS Architecture Icons Release 24-2026.07.31";
 export const RELEASE_DIR = "assets/aws-architecture-icons/Release-24-2026.07.31";
 export const JSON_PATH = "packages/aws-architecture/src/icon-data.generated.json";
+/** Small index of the vendored icon keys (no SVG data) for code that must not bundle the icons. */
+export const KEYS_PATH = "packages/aws-architecture/src/icon-keys.generated.json";
 export const PACKAGE = {
   url: "https://d1.awsstatic.com/onedam/marketing-channels/website/public/shared/architecture-icon-release/Icon-package_07312026.5846e92413caa21490223536cc97f1269e44fa92.zip",
   sha256: "d2d166c453526471749d520e0db022c459abef759d2946cf2dd1d1c992dc6526",
@@ -401,6 +403,7 @@ function vendor(fromDir) {
 function writeManifest(icons) {
   const data = { release: RELEASE, package: PACKAGE, icons };
   writeFileSync(join(root, JSON_PATH), JSON.stringify(data, null, 1) + "\n");
+  writeFileSync(join(root, KEYS_PATH), JSON.stringify(Object.keys(icons).sort(), null, 1) + "\n");
 }
 
 /** Returns a list of problems; empty when everything matches. */
@@ -418,6 +421,12 @@ export function check() {
     problems.push(
       `manifest keys differ from the selection: missing [${selected.filter((k) => !icons[k]).join(", ")}], extra [${jsonKeys.filter((k) => !ICON_SOURCES[k]).join(", ")}]`,
     );
+  const keysFile = join(root, KEYS_PATH);
+  if (
+    !existsSync(keysFile) ||
+    JSON.stringify(JSON.parse(readFileSync(keysFile, "utf8"))) !== JSON.stringify(jsonKeys)
+  )
+    problems.push(`${KEYS_PATH} is not the sorted key list of the manifest (re-run with --from)`);
   const expectedFiles = new Set();
   for (const [key, entry] of Object.entries(icons)) {
     const sel = ICON_SOURCES[key];

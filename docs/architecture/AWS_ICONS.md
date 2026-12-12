@@ -173,3 +173,22 @@ Recommended resolution before any production deploy that includes the icons:
 Until then, production builds that include the icons must not be deployed. If permission is
 refused, the fallback recorded in the Phase 0 plan is to load a user-supplied official package
 from local disk at run time (never redistributed by ArchFlow).
+
+## 7. Catalogue completeness and the legend
+
+`packages/aws-architecture/test/legend.test.ts` enforces, for every catalogue entry: a stable id
+matching `ServiceIdSchema`, a display name, a category in `AWS_CATEGORY_ORDER`, an icon key that
+resolves to a vendored asset with a SHA-256, a provenance path inside the official package
+(`source`), an existing repository file, and the single icon release (`AWS_ICON_RELEASE`, Release
+24). All 136 entries resolve; there are no gaps. The ten required categories (compute, networking,
+storage, database, security, application integration, analytics, management, developer tools,
+AI/ML) each have services. A missing icon is never replaced by a generic box: the validator
+reports `aws.unknown_icon` and the legend reports `aws.legend_missing_icon`.
+
+Container icons: the release has icons for AWS Cloud, account, Region, VPC, public and private
+subnet and Auto Scaling group (`groupIcon`). It has none for Availability Zone, security group,
+network ACL or a generic group; those containers are drawn, and shown in the legend, as styled
+frames (`AWS_GROUP_STYLES`: colour and line style from the toolkit), and the test pins that list.
+The isolated subnet reuses the private subnet icon with a dashed border. No needed official icon
+is missing from the vendored release, so none is listed as missing. See `AWS_LEGEND.md`. Section 6
+(redistribution UNRESOLVED) is unchanged.

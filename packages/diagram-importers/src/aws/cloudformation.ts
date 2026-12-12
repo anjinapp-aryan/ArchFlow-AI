@@ -1,4 +1,4 @@
-import { serviceForCloudFormation } from "@archflow/aws-architecture";
+import { serviceForCloudFormation } from "@archflow/aws-architecture/catalog";
 import type { CanonicalNode, GroupKind } from "@archflow/canonical-model";
 import { Issues, checkInput, type ImportOptions, type ImportResult } from "../common.ts";
 import {
@@ -7,8 +7,8 @@ import {
   type SpecEdge,
   type SpecGroup,
   type SpecNode,
-} from "./graph.ts";
-import { asString, isRecord, parseYamlStream } from "./yaml.ts";
+} from "../infra/graph.ts";
+import { asString, isRecord, parseYamlStream } from "../infra/yaml.ts";
 
 /**
  * AWS CloudFormation importer (JSON and YAML templates, including SAM resource types). The
@@ -108,12 +108,18 @@ const COMPONENT: [RegExp, Kind][] = [
     /^AWS::(RDS::DB(Instance|Cluster)|DynamoDB::(Global)?Table|Serverless::SimpleTable|DocDB::DBCluster|Neptune::DBCluster|Redshift::Cluster|OpenSearchService::Domain|Elasticsearch::Domain|Cassandra::Table|Timestream::Table|QLDB::Ledger)$/,
     "db",
   ],
-  [/^AWS::(ElastiCache::(CacheCluster|ReplicationGroup|ServerlessCache)|MemoryDB::Cluster|DAX::Cluster)$/, "cache"],
+  [
+    /^AWS::(ElastiCache::(CacheCluster|ReplicationGroup|ServerlessCache)|MemoryDB::Cluster|DAX::Cluster)$/,
+    "cache",
+  ],
   [
     /^AWS::(SQS::Queue|SNS::Topic|Kinesis::Stream|KinesisFirehose::DeliveryStream|MSK::(Cluster|ServerlessCluster)|AmazonMQ::Broker|Events::(EventBus|Rule)|Scheduler::Schedule|Pipes::Pipe)$/,
     "queue",
   ],
-  [/^AWS::(S3::Bucket|EFS::FileSystem|EC2::Volume|ECR::Repository|Backup::BackupVault|FSx::FileSystem)$/, "document"],
+  [
+    /^AWS::(S3::Bucket|EFS::FileSystem|EC2::Volume|ECR::Repository|Backup::BackupVault|FSx::FileSystem)$/,
+    "document",
+  ],
   [
     /^AWS::(EC2::Instance|Lambda::Function|Serverless::(Function|StateMachine)|ECS::Service|EKS::(Cluster|Nodegroup|FargateProfile)|AutoScaling::AutoScalingGroup|Batch::(ComputeEnvironment|JobQueue)|StepFunctions::StateMachine|ElasticBeanstalk::Environment|AppRunner::Service|EMR::Cluster|Glue::Job|SageMaker::Endpoint|Cognito::UserPool|Amplify::App)$/,
     "service",
@@ -130,13 +136,20 @@ const PLUMBING =
 const CONNECTORS: Record<string, { from: string[]; to: string[]; async?: boolean }> = {
   "AWS::ElasticLoadBalancingV2::Listener": {
     from: ["LoadBalancerArn"],
-    to: ["DefaultActions.TargetGroupArn", "DefaultActions.ForwardConfig.TargetGroups.TargetGroupArn"],
+    to: [
+      "DefaultActions.TargetGroupArn",
+      "DefaultActions.ForwardConfig.TargetGroups.TargetGroupArn",
+    ],
   },
   "AWS::ElasticLoadBalancingV2::ListenerRule": {
     from: ["ListenerArn"],
     to: ["Actions.TargetGroupArn", "Actions.ForwardConfig.TargetGroups.TargetGroupArn"],
   },
-  "AWS::Lambda::EventSourceMapping": { from: ["FunctionName"], to: ["EventSourceArn"], async: true },
+  "AWS::Lambda::EventSourceMapping": {
+    from: ["FunctionName"],
+    to: ["EventSourceArn"],
+    async: true,
+  },
   "AWS::SNS::Subscription": { from: ["TopicArn"], to: ["Endpoint"], async: true },
   "AWS::ApiGateway::Method": { from: ["RestApiId"], to: ["Integration.Uri"] },
   "AWS::ApiGatewayV2::Integration": { from: ["ApiId"], to: ["IntegrationUri"] },
@@ -232,7 +245,11 @@ function collectRefs(
         continue;
       }
       if (k === "Fn::GetAtt") {
-        const name = Array.isArray(x) ? asString(x[0]) : typeof x === "string" ? x.split(".")[0] : undefined;
+        const name = Array.isArray(x)
+          ? asString(x[0])
+          : typeof x === "string"
+            ? x.split(".")[0]
+            : undefined;
         if (name !== undefined && ids.has(name)) out.push({ path: p, ref: name });
         continue;
       }
@@ -291,7 +308,11 @@ export function importCloudFormation(
 ): ImportResult {
   const { fileName, ...rest } = options;
   const issues = new Issues();
-  const fail = (): ImportResult => ({ ok: false, errors: issues.errors, warnings: issues.warnings });
+  const fail = (): ImportResult => ({
+    ok: false,
+    errors: issues.errors,
+    warnings: issues.warnings,
+  });
   if (!checkInput(text, issues, "cloudformation")) return fail();
   const file = fileName ?? "template";
 
@@ -394,7 +415,9 @@ export function importCloudFormation(
       `${invalid} resource(s) without a valid Type were skipped`,
     );
 
-  const kept = new Set(order.filter((r) => r.role === "component" || r.role === "unknown").map((r) => r.id));
+  const kept = new Set(
+    order.filter((r) => r.role === "component" || r.role === "unknown").map((r) => r.id),
+  );
   const referrers = new Map<string, Res[]>();
   for (const r of order)
     for (const u of r.uses) {
@@ -404,7 +427,8 @@ export function importCloudFormation(
     }
   const refsAt = (r: Res, paths: readonly string[]): string[] => {
     const out: Use[] = [];
-    for (const p of paths) for (const v of valuesAt(r.props, p)) collectRefs(v, p, ids, out, budget);
+    for (const p of paths)
+      for (const v of valuesAt(r.props, p)) collectRefs(v, p, ids, out, budget);
     return out.map((u) => u.ref);
   };
   const refsFrom = (v: unknown): string[] => {
@@ -437,7 +461,12 @@ export function importCloudFormation(
   };
   for (const r of order)
     if (r.role === "vpc")
-      addGroup({ key: r.id, label: `VPC ${nameOf(r)}${cidr(r)}`, kind: "aws.vpc", parent: region() });
+      addGroup({
+        key: r.id,
+        label: `VPC ${nameOf(r)}${cidr(r)}`,
+        kind: "aws.vpc",
+        parent: region(),
+      });
 
   const RANK: Record<Tier, number> = { isolated: 0, private: 1, public: 2 };
   const tableTier = new Map<string, Tier>();
@@ -462,7 +491,8 @@ export function importCloudFormation(
       if (t) for (const rt of refsAt(r, ["RouteTableId"])) markTier(rt, t);
     } else if (r.type === "AWS::EC2::SubnetRouteTableAssociation") {
       const [rt] = refsAt(r, ["RouteTableId"]);
-      for (const s of refsAt(r, ["SubnetId"])) if (rt && !subnetTable.has(s)) subnetTable.set(s, rt);
+      for (const s of refsAt(r, ["SubnetId"]))
+        if (rt && !subnetTable.has(s)) subnetTable.set(s, rt);
     }
   }
   let untypedSubnets = 0;
@@ -486,11 +516,12 @@ export function importCloudFormation(
         Array.isArray(sel) && isRecord(sel[1]) && sel[1]["Fn::GetAZs"] !== undefined
           ? Number(lit(sel[0]))
           : NaN;
-      const az = lit(zone) ?? (Number.isInteger(index) && index >= 0 ? `#${index}` : undefined);
+      const named = lit(zone);
+      const az = named ?? (Number.isInteger(index) && index >= 0 ? `index-${index}` : undefined);
       if (az)
         parent = addGroup({
           key: `${vpc}/az:${az}`,
-          label: az.startsWith("#") ? `Availability Zone ${index + 1}` : az,
+          label: named ?? `Availability Zone ${index + 1}`,
           kind: "aws.availability-zone",
           parent: vpc,
         });
@@ -535,14 +566,19 @@ export function importCloudFormation(
   }
   const sgs = new Map<string, SgInfo>();
   for (const r of order)
-    if (r.role === "sg") sgs.set(r.id, { public: false, ports: new Set(), sources: new Set(), rules: [] });
+    if (r.role === "sg")
+      sgs.set(r.id, { public: false, ports: new Set(), sources: new Set(), rules: [] });
   const addRule = (sgId: string, rule: unknown, srcRefs: string[]): void => {
     const sg = sgs.get(sgId);
     if (!sg || !isRecord(rule)) return;
     const from = litAt(rule, "FromPort");
     const to = litAt(rule, "ToPort");
     const port =
-      from === undefined || from === "-1" ? "all" : to === undefined || to === from ? from : `${from}-${to}`;
+      from === undefined || from === "-1"
+        ? "all"
+        : to === undefined || to === from
+          ? from
+          : `${from}-${to}`;
     const cidrs = [litAt(rule, "CidrIp"), litAt(rule, "CidrIpv6")].filter((c) => c !== undefined);
     if (cidrs.some((c) => c === "0.0.0.0/0" || c === "::/0")) {
       sg.public = true;
@@ -562,7 +598,8 @@ export function importCloudFormation(
       for (const rule of Array.isArray(list) ? list : [])
         addRule(r.id, rule, isRecord(rule) ? refsFrom(rule["SourceSecurityGroupId"]) : []);
     } else if (r.type === "AWS::EC2::SecurityGroupIngress")
-      for (const sg of refsAt(r, ["GroupId"])) addRule(sg, r.props, refsAt(r, ["SourceSecurityGroupId"]));
+      for (const sg of refsAt(r, ["GroupId"]))
+        addRule(sg, r.props, refsAt(r, ["SourceSecurityGroupId"]));
   }
   const sgsOf = (r: Res): string[] => {
     const out = new Set<string>();
@@ -610,7 +647,8 @@ export function importCloudFormation(
     const r = res.get(key);
     if (!r || depth > 4) return [];
     if (r.type === TARGET_GROUP) return [...tgMembers(r)];
-    if (r.type === LISTENER) return refsAt(r, ["LoadBalancerArn"]).flatMap((x) => resolve(x, depth + 1));
+    if (r.type === LISTENER)
+      return refsAt(r, ["LoadBalancerArn"]).flatMap((x) => resolve(x, depth + 1));
     if (CONNECTORS[r.type]) return [];
     return collapse(key);
   };
@@ -649,7 +687,13 @@ export function importCloudFormation(
     if (Array.isArray(v)) return v.some((x) => hasInlineSecret(x, depth + 1));
     if (!isRecord(v)) return false;
     for (const [k, x] of Object.entries(v)) {
-      if (typeof x === "string" && x !== "" && lit(x) !== undefined && isSecretKey(k) && !/(Id|Arn|Name|Type)$/.test(k))
+      if (
+        typeof x === "string" &&
+        x !== "" &&
+        lit(x) !== undefined &&
+        isSecretKey(k) &&
+        !/(Id|Arn|Name|Type)$/.test(k)
+      )
         return true;
       if (typeof x === "object" && x !== null && hasInlineSecret(x, depth + 1)) return true;
     }
@@ -791,7 +835,13 @@ export function importCloudFormation(
   const edgeSeen = new Set<string>();
   const perSource = new Map<string, number>();
   const kindOf = new Map(nodes.map((n) => [n.key, n.kind]));
-  const addEdge = (from: string, to: string, evidence: string, async = false, inferred = false): void => {
+  const addEdge = (
+    from: string,
+    to: string,
+    evidence: string,
+    async = false,
+    inferred = false,
+  ): void => {
     const k = `${from}>${to}`;
     const n = perSource.get(from) ?? 0;
     if (from === to || edgeSeen.has(k) || n >= MAX_EDGES_PER_SOURCE) return;
@@ -836,7 +886,8 @@ export function importCloudFormation(
   }
   const usersOf = new Map<string, string[]>();
   for (const r of order)
-    if (kept.has(r.id)) for (const sg of sgsOf(r)) usersOf.set(sg, [...(usersOf.get(sg) ?? []), r.id]);
+    if (kept.has(r.id))
+      for (const sg of sgsOf(r)) usersOf.set(sg, [...(usersOf.get(sg) ?? []), r.id]);
   for (const [sg, info] of sgs)
     for (const src of info.sources)
       for (const f of usersOf.get(src) ?? [])

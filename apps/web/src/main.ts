@@ -1,4 +1,5 @@
-import { exportPng, exportSvg } from "./export-image.ts";
+import { exportPdf, exportPng, exportSvg } from "./export-image.ts";
+import { AwsLegendPanel } from "./aws-legend-ui.ts";
 import type { AwsStyleChoice } from "./aws-render.ts";
 import {
   exportVideo,
@@ -42,6 +43,9 @@ import { AnalyzeUi, type AnalyzeHost } from "./analyze-ui.ts";
 import { KIND_NAME, importSummary, summaryParts } from "./analyze-model.ts";
 import { AssistantUi, type AssistantHost } from "./assistant-ui.ts";
 import { History } from "./assistant-state.ts";
+import { AWS_NOTICE_TEXT } from "./aws-attribution.ts";
+import { createAwsEditor, type AwsEditorHost } from "./aws-editor.ts";
+import { AwsSimUi } from "./aws-sim-ui.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -60,6 +64,8 @@ const HINTS: Record<SourceKind, string> = {
   kubernetes:
     "Paste Kubernetes manifests (YAML, several documents separated by ---): Deployments, Services, Ingresses, ConfigMaps and more.",
   compose: "Paste a Docker Compose file (services:, depends_on, networks, ports).",
+  cloudformation:
+    "Paste an AWS CloudFormation template (YAML or JSON): resources and references become components and relationships.",
   openapi: "Paste an OpenAPI 3 (or Swagger 2) document in YAML or JSON.",
 };
 
@@ -129,6 +135,7 @@ const ui = {
   downloadJson: $<HTMLButtonElement>("download-json"),
   exportPng: $<HTMLButtonElement>("export-png"),
   exportSvg: $<HTMLButtonElement>("export-svg"),
+  exportPdf: $<HTMLButtonElement>("export-pdf"),
   awsStyle: $<HTMLSelectElement>("aws-style"),
   progress: $<HTMLProgressElement>("progress"),
   exportMsg: $<HTMLParagraphElement>("export-msg"),
@@ -234,6 +241,7 @@ function setKind(k: SourceKind): void {
 
 const SIDE_TABS = [
   "diagram",
+  "build",
   "scenario",
   "story",
   "simulate",
@@ -544,6 +552,7 @@ async function run(options: UserScenarioOptions | undefined, keepControls: boole
     updateExportInfo();
     refreshQuality(fixed.message);
     simulate?.diagramChanged();
+    awsSim?.diagramChanged();
     showImportSummary(r);
     analyze?.documentChanged(); // runs after this frame is painted
     assistant?.documentChanged();
@@ -948,11 +957,66 @@ const assistantHost: AssistantHost = {
   },
 };
 
+// --- AWS visual editor (Build tab; the logic lives in aws-editor*.ts) -----------------------
+
+/** The source from before the editor started, kept so that "Discard changes" can restore it. */
+let editorOrigin: DocSnapshot | undefined;
+
+const awsEditorHost: AwsEditorHost = {
+  canvas: ui.canvas,
+  document: () => (edited ?? current)?.document,
+  sourceText: () => ui.source.value,
+  begin() {
+    editorOrigin = { kind, text: ui.source.value, name: sourceName, example: ui.examples.value };
+  },
+  async restoreOriginal() {
+    const snap = editorOrigin;
+    if (!snap || assistantBlocked()) return false;
+    restoreSnapshot(snap);
+    await run(undefined, false);
+    editorOrigin = undefined;
+    return true;
+  },
+  async apply(doc) {
+    const blocked = assistantBlocked();
+    if (blocked) return { ok: false, message: blocked };
+    const snap: DocSnapshot = {
+      kind,
+      text: ui.source.value,
+      name: sourceName,
+      example: ui.examples.value,
+    };
+    const before = current;
+    hideWelcome();
+    restoreSnapshot({ kind: "json", text: sourceJson(doc), name: undefined, example: "" });
+    await run(undefined, false);
+    if (current === before || !current) {
+      // the pipeline refused it: the previous diagram stays
+      const why = ui.validity.textContent?.trim() || "see Diagnostics";
+      restoreSnapshot(snap);
+      await run(undefined, false);
+      return { ok: false, message: `the result cannot be animated (${why}).` };
+    }
+    return { ok: true, doc: current.document };
+  },
+  world: (x, y) => player?.toWorld(x, y),
+  layer(paint) {
+    if (!player) return;
+    player.layer = paint;
+    player.redraw();
+  },
+  redraw: () => player?.redraw(),
+  blocked: () => assistantBlocked(),
+};
+
 // --- simulation -----------------------------------------------------------------------------
 
 /** The edited animation, kept while the player shows a simulation of it. */
 let edited: Prepared | undefined;
 let simulate: SimulateUi | undefined;
+let awsSim: AwsSimUi | undefined;
+/** AWS legend options and list (the Legend section of the Build tab). */
+let legendPanel: AwsLegendPanel | undefined;
 
 const simulateHost: SimulateHost = {
   diagram: () => (edited ?? current)?.document,
@@ -1464,6 +1528,11 @@ async function doExport(): Promise<void> {
         labels: player.labels,
         ...(player.timeline ? { timeline: player.timeline } : {}),
         ...(player.aws ? { aws: player.aws, awsStyle: player.awsStyle } : {}),
+        // the camera plan was made for what the preview shows, so the legend is part of the video
+        // only while it is shown there
+        ...(player.legendView && legendPanel?.state.includeInExport
+          ? { legend: player.legendView }
+          : {}),
         format,
         width: w,
         height: h,
@@ -1514,12 +1583,12 @@ async function doExport(): Promise<void> {
 }
 
 /** PNG or SVG of the frame shown now (the whole diagram, without manual zoom or camera). */
-async function doExportImage(kind: "png" | "svg"): Promise<void> {
+async function doExportImage(kind: "png" | "svg" | "pdf"): Promise<void> {
   if (!player || !current || exporting) {
     if (!current) setExportMsg("Animate a diagram first.", "error");
     return;
   }
-  const button = kind === "png" ? ui.exportPng : ui.exportSvg;
+  const button = kind === "png" ? ui.exportPng : kind === "svg" ? ui.exportSvg : ui.exportPdf;
   button.disabled = true;
   try {
     const at = player.timeline?.scenarioTime(player.time) ?? player.time;
@@ -1531,8 +1600,14 @@ async function doExportImage(kind: "png" | "svg"): Promise<void> {
       ...(player.summary ? { summary: player.summary } : {}),
       labels: player.labels,
       ...(player.aws ? { aws: player.aws, awsStyle: player.awsStyle } : {}),
+      ...(player.aws && legendPanel?.exportView() ? { legend: legendPanel.exportView()! } : {}),
     };
-    const blob = kind === "png" ? await exportPng(req) : await exportSvg(req);
+    const blob =
+      kind === "png"
+        ? await exportPng(req)
+        : kind === "svg"
+          ? await exportSvg(req)
+          : await exportPdf(req, { title: fileBase() });
     const name = `${fileBase()}.${kind}`;
     const url = download(blob, name);
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
@@ -2008,6 +2083,7 @@ function wire(): void {
   ui.export.addEventListener("click", () => void doExport());
   ui.exportPng.addEventListener("click", () => void doExportImage("png"));
   ui.exportSvg.addEventListener("click", () => void doExportImage("svg"));
+  ui.exportPdf.addEventListener("click", () => void doExportImage("pdf"));
   ui.cancel.addEventListener("click", () => exporting?.abort());
   ui.size.addEventListener("change", () => void refreshFormats());
   ui.fps.addEventListener("change", () => void refreshFormats());
@@ -2141,12 +2217,15 @@ function restorePrefs(): void {
 
 async function main(): Promise<void> {
   restorePrefs();
+  $("aws-notice").textContent = AWS_NOTICE_TEXT;
   setKind("text");
   wire();
   story = new StoryEditor({ show: showStory });
   simulate = new SimulateUi(simulateHost);
+  awsSim = new AwsSimUi(simulateHost);
   analyze = new AnalyzeUi(analyzeHost);
   assistant = new AssistantUi(assistantHost);
+  createAwsEditor(awsEditorHost);
   try {
     player = await Player.create(ui.canvas);
     player.onChange = () => {
@@ -2159,6 +2238,11 @@ async function main(): Promise<void> {
       canvasSize.h = e.contentRect.height || 9;
       updateChip();
     }).observe(ui.canvas);
+    legendPanel = new AwsLegendPanel({
+      entries: () => player?.aws?.legend ?? [],
+      changed: (view) => player?.setLegend(view),
+    });
+    player.onSceneChange = () => legendPanel?.refresh();
     player.onCameraChange = (on) => {
       ui.autoCamera.checked = on;
       updateZoom();

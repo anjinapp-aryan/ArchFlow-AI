@@ -183,7 +183,9 @@ export const CONFIG_LIMITS = { maxEntries: 24, maxKey: 48, maxValue: 120 } as co
  */
 export const ConfigSchema = z
   .record(
-    z.string().check(z.minLength(1), z.maxLength(CONFIG_LIMITS.maxKey), z.regex(/^[A-Za-z0-9_.-]+$/)),
+    z
+      .string()
+      .check(z.minLength(1), z.maxLength(CONFIG_LIMITS.maxKey), z.regex(/^[A-Za-z0-9_.-]+$/)),
     z.string().check(z.maxLength(CONFIG_LIMITS.maxValue)),
   )
   .check(

@@ -25,6 +25,7 @@ export const FORMAT_NAME: Record<InfraKind, string> = {
   kubernetes: "Kubernetes",
   compose: "Docker Compose",
   openapi: "OpenAPI",
+  cloudformation: "CloudFormation",
 };
 
 const KIND_WORD: Record<string, [string, string]> = {

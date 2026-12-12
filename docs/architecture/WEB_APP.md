@@ -35,6 +35,10 @@ renderer-adapter story.ts (pure) ─► story-ui.ts; overlay.ts paints the story
 - `painter.ts` is ported from the upstream player (MIT). A browser test proves it is **pixel-identical** to the upstream player: 0 differing bytes over 10 frames.
 - The app owns its clock, which is why play, pause, step and speed are exact and export renders without real-time playback.
 
+## AWS diagrams
+
+Documents with typed containers or `node.service` get extra canvas layers: containers under the engine frame, official icons, labels and numbered step badges over it, an "AWS style" selector (follow the theme, light, dark), and PNG and SVG export of the current frame next to the video export. The pipeline lays out and validates them first. See [AWS_RENDERING.md](AWS_RENDERING.md).
+
 ## Build and size
 
 Run `npm run web:build`. Output goes to `apps/web/dist`. The build is deterministic and asset names are content-hashed.

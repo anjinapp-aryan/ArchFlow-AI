@@ -1460,6 +1460,7 @@ progress {
 /* ---------- footer ---------- */
 .foot {
   display: flex;
+  flex-wrap: wrap;
   gap: 14px;
   padding: 3px 12px;
   font-size: 11.5px;
@@ -1469,6 +1470,11 @@ progress {
 }
 .foot a {
   color: var(--accent);
+}
+.foot .aws-notice {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
 }
 
 /* ---------- presentation mode ---------- */
@@ -2496,4 +2502,166 @@ textarea.as-text:focus-visible {
 }
 .as-next {
   flex-wrap: wrap;
+}
+
+/* ---- AWS visual editor (Build tab) ------------------------------------------------------- */
+.aws-editor {
+  gap: 10px;
+}
+.aws-ed-heading {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+.aws-ed-status {
+  margin: 0;
+  min-height: 1.4em;
+  color: var(--ink-2);
+}
+.aws-ed-status.error,
+.aws-ed-config-msg.error {
+  color: var(--error);
+}
+.aws-ed-confirm {
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 8px;
+}
+.aws-ed-confirm p {
+  margin: 0;
+  font-size: 12.5px;
+}
+.aws-editor select[size] {
+  min-height: 9em;
+}
+.aws-ed-inspector {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+  background: var(--surface-2);
+}
+.aws-ed-inspector h4 {
+  margin: 0;
+  font-size: 13px;
+}
+.aws-ed-pos {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.aws-ed-config,
+.aws-ed-connections {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.aws-ed-config-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.aws-ed-config-msg {
+  margin: 0;
+}
+.aws-ed-conn-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.aws-ed-conn-add {
+  display: flex;
+  gap: 6px;
+}
+.aws-ed-conn-add select {
+  flex: 1;
+  min-width: 0;
+}
+.aws-editor button.danger {
+  color: var(--error);
+  border-color: var(--error);
+}
+.aws-pal-list {
+  display: grid;
+  gap: 4px;
+}
+.aws-pal-section > summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 4px 0;
+}
+.aws-pal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 4px;
+  padding: 4px 0 8px;
+}
+.aws-pal-item {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 6px 4px;
+  min-height: 0;
+  height: auto;
+  cursor: grab;
+  text-align: center;
+  line-height: 1.2;
+}
+.aws-pal-icon {
+  width: 28px;
+  height: 28px;
+}
+.aws-pal-name {
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+/* ---- AWS legend (Build tab) ------------------------------------------------------------- */
+.aws-legend {
+  display: grid;
+  gap: 6px;
+}
+.aws-legend-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.aws-legend-section > summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 4px 0;
+}
+.aws-legend-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.aws-legend-cat {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.aws-legend-item {
+  display: grid;
+  grid-template-columns: 40px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.aws-legend-sample {
+  width: 40px;
+  height: 26px;
 }

@@ -81,8 +81,6 @@ export interface AwsLayoutOptions {
 }
 
 const { margin: MARGIN, pad: PAD, header: HEADER } = AWS_LAYOUT;
-const BEND = 30;
-const CROSS = 100_000;
 
 interface Rect {
   x: number;
@@ -126,8 +124,59 @@ interface Ctx {
 const NO_RANK = 1_000_000;
 const half = (n: number): number => Math.floor(n / 2);
 
-/** Lay out an AWS diagram. Pure: returns a new document; the input is not modified. */
-export function layoutAws(doc: CanonicalDocument, options: AwsLayoutOptions = {}): CanonicalDocument {
+/** Deepest container nesting `layoutAws` accepts (the canonical schema allows far fewer). */
+export const MAX_LAYOUT_DEPTH = 256;
+
+/** Stable codes of `AwsLayoutError`. */
+export type AwsLayoutErrorCode = "aws.layout_unknown_group_kind" | "aws.layout_too_deep";
+
+/** Thrown by `layoutAws` for a document it cannot lay out; carries a stable `code`. */
+export class AwsLayoutError extends Error {
+  readonly code: AwsLayoutErrorCode;
+  constructor(code: AwsLayoutErrorCode, message: string) {
+    super(message);
+    this.name = "AwsLayoutError";
+    this.code = code;
+  }
+}
+
+/** Reject unknown group kinds and excessive nesting before any recursion starts. */
+function checkLayoutInput(doc: CanonicalDocument): void {
+  const groups = doc.diagram.groups ?? [];
+  const parentOf = new Map<string, string | undefined>();
+  for (const g of groups) {
+    if (g.kind !== undefined && !Object.hasOwn(AWS_GROUP_STYLES, g.kind))
+      throw new AwsLayoutError(
+        "aws.layout_unknown_group_kind",
+        `Container "${g.id}" has the unknown kind "${String(g.kind).slice(0, 40)}".`,
+      );
+    if (!parentOf.has(g.id)) parentOf.set(g.id, g.parentId);
+  }
+  for (const g of groups) {
+    let depth = 1;
+    let at = g.parentId;
+    // iterative walk, bounded, so a very deep chain cannot overflow the stack (a cycle is left to the validator)
+    while (at !== undefined && at !== g.id && depth <= MAX_LAYOUT_DEPTH) {
+      depth++;
+      at = parentOf.get(at);
+    }
+    if (depth > MAX_LAYOUT_DEPTH)
+      throw new AwsLayoutError(
+        "aws.layout_too_deep",
+        `Containers are nested deeper than ${MAX_LAYOUT_DEPTH} levels.`,
+      );
+  }
+}
+
+/**
+ * Lay out an AWS diagram. Pure: returns a new document; the input is not modified. Throws
+ * `AwsLayoutError` (stable `code`) for an unknown container kind or absurd nesting.
+ */
+export function layoutAws(
+  doc: CanonicalDocument,
+  options: AwsLayoutOptions = {},
+): CanonicalDocument {
+  checkLayoutInput(doc);
   const out = structuredClone(doc);
   const original = doc;
   const h = createAwsHierarchy(out);
@@ -334,7 +383,10 @@ function flowColumns(ctx: Ctx, items: Item[]): Block {
           if (pi && pi !== it && colOf.get(pi)! < ci) preds.add(pi);
         }
       const s = [...preds].map((p) => slot.get(p)!);
-      score.set(it, s.length > 0 ? s.reduce((a, b) => a + b, 0) / s.length : (k + 0.5) / col.length);
+      score.set(
+        it,
+        s.length > 0 ? s.reduce((a, b) => a + b, 0) / s.length : (k + 0.5) / col.length,
+      );
     });
     col.sort((a, b) => score.get(a)! - score.get(b)! || a.order - b.order);
     col.forEach((it, k) => slot.set(it, (k + 0.5) / col.length));
@@ -428,7 +480,10 @@ function pack(hs: number[], wanted: number[], gap: number, top: number, bottom: 
   for (let k = 0; k < tops.length; k++)
     tops[k] = Math.max(tops[k]!, k === 0 ? top : tops[k - 1]! + hs[k - 1]! + gap);
   for (let k = tops.length - 1; k >= 0; k--)
-    tops[k] = Math.min(tops[k]!, k === tops.length - 1 ? bottom - hs[k]! : tops[k + 1]! - gap - hs[k]!);
+    tops[k] = Math.min(
+      tops[k]!,
+      k === tops.length - 1 ? bottom - hs[k]! : tops[k + 1]! - gap - hs[k]!,
+    );
   return tops;
 }
 
@@ -511,8 +566,7 @@ function azColumns(ctx: Ctx, items: Item[]): Block {
       );
     const preds = rowsOfNeighbours(ctx.g.pred);
     const succs = rowsOfNeighbours(ctx.g.succ);
-    const b =
-      preds.length > 0 ? Math.max(...preds) + 1 : succs.length > 0 ? Math.min(...succs) : 0;
+    const b = preds.length > 0 ? Math.max(...preds) + 1 : succs.length > 0 ? Math.min(...succs) : 0;
     bands[Math.max(0, Math.min(R, b))]!.push(o);
   }
   const blockId = azs.map((a) => a.id).join("|");
@@ -682,9 +736,7 @@ function freeSpot(n: Rect, area: Rect | undefined, placed: Rect[]): Point {
   const step = 8;
   const gap = 16;
   const blocked = (x: number, y: number): boolean =>
-    placed.some((p) =>
-      overlaps({ x: x - gap, y: y - gap, w: n.w + 2 * gap, h: n.h + 2 * gap }, p),
-    );
+    placed.some((p) => overlaps({ x: x - gap, y: y - gap, w: n.w + 2 * gap, h: n.h + 2 * gap }, p));
   if (area) {
     for (let y = area.y; y + n.h <= area.y + area.h; y += step)
       for (let x = area.x; x + n.w <= area.x + area.w; x += step)
@@ -929,8 +981,7 @@ function spreadEnds(len: number, ideal: (number | undefined)[]): number[] {
   const inset = Math.min(TRACK * 2, half(len));
   if ((n - 1) * gap > len - 2 * inset) return even;
   const pos = ideal.map((v, i) => v ?? even[i]!);
-  for (let i = 0; i < n; i++)
-    pos[i] = Math.max(pos[i]!, i === 0 ? inset : pos[i - 1]! + gap);
+  for (let i = 0; i < n; i++) pos[i] = Math.max(pos[i]!, i === 0 ? inset : pos[i - 1]! + gap);
   for (let i = n - 1; i >= 0; i--)
     pos[i] = Math.min(pos[i]!, i === n - 1 ? len - inset : pos[i + 1]! - gap);
   return pos;

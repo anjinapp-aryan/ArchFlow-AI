@@ -1,0 +1,404 @@
+{
+  "schema": "archflow/canonical@1",
+  "schemaMinor": 6,
+  "diagram": {
+    "id": "aws-c-serverless",
+    "name": "Serverless web application",
+    "description": "Amazon CloudFront serves the static site from Amazon S3 and forwards API calls to Amazon API Gateway, which authorizes them with Amazon Cognito and invokes AWS Lambda functions backed by Amazon DynamoDB.",
+    "nodes": [
+      {
+        "id": "users",
+        "label": "Users",
+        "kind": "user",
+        "x": 40,
+        "y": 188,
+        "w": 120,
+        "h": 96,
+        "service": "aws.general.users"
+      },
+      {
+        "id": "cloudfront",
+        "label": "Amazon CloudFront",
+        "kind": "gateway",
+        "x": 264,
+        "y": 188,
+        "w": 120,
+        "h": 96,
+        "groupId": "cloud",
+        "service": "aws.cloudfront"
+      },
+      {
+        "id": "apigw",
+        "label": "Amazon API Gateway",
+        "kind": "gateway",
+        "x": 488,
+        "y": 120,
+        "w": 120,
+        "h": 96,
+        "groupId": "region",
+        "service": "aws.api-gateway"
+      },
+      {
+        "id": "lambda",
+        "label": "AWS Lambda",
+        "kind": "service",
+        "x": 688,
+        "y": 120,
+        "w": 120,
+        "h": 96,
+        "groupId": "region",
+        "service": "aws.lambda"
+      },
+      {
+        "id": "dynamodb",
+        "label": "Amazon DynamoDB",
+        "kind": "db",
+        "x": 888,
+        "y": 120,
+        "w": 120,
+        "h": 96,
+        "groupId": "region",
+        "service": "aws.dynamodb"
+      },
+      {
+        "id": "s3",
+        "label": "Amazon S3",
+        "subtitle": "Static website",
+        "kind": "document",
+        "x": 488,
+        "y": 256,
+        "w": 120,
+        "h": 96,
+        "groupId": "region",
+        "service": "aws.s3"
+      },
+      {
+        "id": "cognito",
+        "label": "Amazon Cognito",
+        "kind": "service",
+        "x": 688,
+        "y": 256,
+        "w": 120,
+        "h": 96,
+        "groupId": "region",
+        "service": "aws.cognito"
+      }
+    ],
+    "edges": [
+      {
+        "id": "e-users-cf",
+        "from": "users",
+        "to": "cloudfront",
+        "label": "HTTPS",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "step": 1
+      },
+      {
+        "id": "e-cf-s3",
+        "from": "cloudfront",
+        "to": "s3",
+        "label": "Static assets",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "waypoints": [
+          {
+            "x": 436,
+            "y": 252
+          },
+          {
+            "x": 436,
+            "y": 304
+          }
+        ]
+      },
+      {
+        "id": "e-cf-api",
+        "from": "cloudfront",
+        "to": "apigw",
+        "label": "/api/*",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "step": 2,
+        "waypoints": [
+          {
+            "x": 436,
+            "y": 220
+          },
+          {
+            "x": 436,
+            "y": 168
+          }
+        ]
+      },
+      {
+        "id": "e-api-cognito",
+        "from": "apigw",
+        "to": "cognito",
+        "label": "Authorize",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "waypoints": [
+          {
+            "x": 648,
+            "y": 184
+          },
+          {
+            "x": 648,
+            "y": 304
+          }
+        ]
+      },
+      {
+        "id": "e-api-lambda",
+        "from": "apigw",
+        "to": "lambda",
+        "label": "Invoke",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "step": 3
+      },
+      {
+        "id": "e-lambda-ddb",
+        "from": "lambda",
+        "to": "dynamodb",
+        "label": "Read / write",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "step": 4
+      }
+    ],
+    "groups": [
+      {
+        "id": "cloud",
+        "label": "AWS Cloud",
+        "kind": "aws.cloud",
+        "frame": {
+          "x": 240,
+          "y": 40,
+          "w": 816,
+          "h": 360
+        }
+      },
+      {
+        "id": "region",
+        "label": "Region us-east-1",
+        "parentId": "cloud",
+        "kind": "aws.region",
+        "frame": {
+          "x": 464,
+          "y": 80,
+          "w": 568,
+          "h": 296
+        }
+      }
+    ]
+  },
+  "scenario": {
+    "id": "aws-c-serverless-scenario",
+    "name": "Serverless web application",
+    "diagramId": "aws-c-serverless",
+    "durationMs": 10000,
+    "flows": [
+      {
+        "id": "page",
+        "label": "Static page load"
+      },
+      {
+        "id": "api",
+        "label": "Authorized API call"
+      }
+    ],
+    "events": [
+      {
+        "type": "packet",
+        "id": "c.p.req1",
+        "t": 0,
+        "durationMs": 500,
+        "flowId": "page",
+        "from": "users",
+        "to": "cloudfront",
+        "edgeId": "e-users-cf",
+        "variant": "request",
+        "label": "GET /index.html"
+      },
+      {
+        "type": "packet",
+        "id": "c.p.req2",
+        "t": 600,
+        "durationMs": 500,
+        "flowId": "page",
+        "from": "cloudfront",
+        "to": "s3",
+        "edgeId": "e-cf-s3",
+        "variant": "request"
+      },
+      {
+        "type": "packet",
+        "id": "c.p.res2",
+        "t": 1200,
+        "durationMs": 500,
+        "flowId": "page",
+        "from": "s3",
+        "to": "cloudfront",
+        "edgeId": "e-cf-s3",
+        "variant": "response",
+        "respondsTo": "c.p.req2"
+      },
+      {
+        "type": "packet",
+        "id": "c.p.res1",
+        "t": 1800,
+        "durationMs": 500,
+        "flowId": "page",
+        "from": "cloudfront",
+        "to": "users",
+        "edgeId": "e-users-cf",
+        "variant": "response",
+        "respondsTo": "c.p.req1",
+        "label": "200 OK"
+      },
+      {
+        "type": "packet",
+        "id": "c.a.req1",
+        "t": 2800,
+        "durationMs": 500,
+        "flowId": "api",
+        "from": "users",
+        "to": "cloudfront",
+        "edgeId": "e-users-cf",
+        "variant": "request",
+        "label": "GET /api/orders"
+      },
+      {
+        "type": "packet",
+        "id": "c.a.req2",
+        "t": 3400,
+        "durationMs": 500,
+        "flowId": "api",
+        "from": "cloudfront",
+        "to": "apigw",
+        "edgeId": "e-cf-api",
+        "variant": "request"
+      },
+      {
+        "type": "packet",
+        "id": "c.a.req3",
+        "t": 4000,
+        "durationMs": 500,
+        "flowId": "api",
+        "from": "apigw",
+        "to": "cognito",
+        "edgeId": "e-api-cognito",
+        "variant": "request",
+        "label": "Token"
+      },
+      {
+        "type": "packet",
+        "id": "c.a.res3",
+        "t": 4600,
+        "durationMs": 500,
+        "flowId": "api",
+        "from": "cognito",
+        "to": "apigw",
+        "edgeId": "e-api-cognito",
+        "variant": "response",
+        "respondsTo": "c.a.req3",
+        "label": "Valid"
+      },
+      {
+        "type": "packet",
+        "id": "c.a.req4",
+        "t": 5200,
+        "durationMs": 500,
+        "flowId": "api",
+        "from": "apigw",
+        "to": "lambda",
+        "edgeId": "e-api-lambda",
+        "variant": "request"
+      },
+      {
+        "type": "packet",
+        "id": "c.a.req5",
+        "t": 5800,
+        "durationMs": 500,
+        "flowId": "api",
+        "from": "lambda",
+        "to": "dynamodb",
+        "edgeId": "e-lambda-ddb",
+        "variant": "request",
+        "label": "Query"
+      },
+      {
+        "type": "packet",
+        "id": "c.a.res5",
+        "t": 6400,
+        "durationMs": 500,
+        "flowId": "api",
+        "from": "dynamodb",
+        "to": "lambda",
+        "edgeId": "e-lambda-ddb",
+        "variant": "response",
+        "respondsTo": "c.a.req5"
+      },
+      {
+        "type": "packet",
+        "id": "c.a.res4",
+        "t": 7000,
+        "durationMs": 500,
+        "flowId": "api",
+        "from": "lambda",
+        "to": "apigw",
+        "edgeId": "e-api-lambda",
+        "variant": "response",
+        "respondsTo": "c.a.req4"
+      },
+      {
+        "type": "packet",
+        "id": "c.a.res2",
+        "t": 7600,
+        "durationMs": 500,
+        "flowId": "api",
+        "from": "apigw",
+        "to": "cloudfront",
+        "edgeId": "e-cf-api",
+        "variant": "response",
+        "respondsTo": "c.a.req2"
+      },
+      {
+        "type": "packet",
+        "id": "c.a.res1",
+        "t": 8200,
+        "durationMs": 500,
+        "flowId": "api",
+        "from": "cloudfront",
+        "to": "users",
+        "edgeId": "e-users-cf",
+        "variant": "response",
+        "respondsTo": "c.a.req1",
+        "label": "200 OK"
+      }
+    ]
+  },
+  "presentation": {
+    "theme": "light"
+  }
+}

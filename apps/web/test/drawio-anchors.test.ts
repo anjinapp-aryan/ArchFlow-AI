@@ -32,7 +32,7 @@ const port = (engine: EngineDocument, nodeId: string, id: string | undefined) =>
 describe("draw.io connection points through the whole pipeline", () => {
   it("every anchored connector reaches the engine with the anchored source and target ports", async () => {
     const { r, engine } = await run();
-    expect(r.document.schemaMinor).toBe(5);
+    expect(r.document.schemaMinor).toBe(6);
     for (const e of r.document.diagram.edges) {
       const ee = engine.edges.find((x) => x.id === e.id)!;
       const from = r.document.diagram.nodes.find((n) => n.id === e.from)!;

@@ -1,0 +1,9 @@
+/**
+ * AWS Terraform resource types that are plumbing (IAM, routing, listeners, target groups, subnet
+ * groups, permissions, ...): not drawn as components. Lives in the lazily loaded AWS importer
+ * with the rest of the AWS-specific data; the Terraform importer asks it through `AwsImporter`.
+ */
+const AWS_PLUMBING =
+  /^aws_(iam|route|route_table|main_route_table|internet_gateway|egress_only_internet_gateway|nat_gateway|eip|vpc_endpoint|vpc_peering|network_acl|network_interface|key_pair|kms|acm|cloudwatch_log|cloudwatch_metric_alarm|cloudwatch_dashboard|ssm|secretsmanager|lb_listener|alb_listener|lb_target_group|alb_target_group|lb_cookie|launch_template|launch_configuration|db_subnet_group|db_parameter_group|db_option_group|rds_cluster_parameter_group|rds_cluster_instance|docdb_subnet_group|docdb_cluster_instance|neptune_subnet_group|neptune_cluster_instance|elasticache_subnet_group|elasticache_parameter_group|memorydb_subnet_group|ecs_cluster|ecs_task_definition|ecs_capacity_provider|ecs_cluster_capacity_providers|lambda_permission|lambda_event_source_mapping|lambda_layer_version|lambda_alias|lambda_function_url|sns_topic_subscription|sns_topic_policy|sqs_queue_policy|sqs_queue_redrive|s3_bucket_|s3_object|cloudwatch_event_target|route53_zone|wafv2_web_acl_association|autoscaling_policy|autoscaling_attachment|autoscaling_schedule|appautoscaling|security_group_rule|vpc_security_group_|vpc_dhcp|default_route_table|default_network_acl|flow_log|placement_group|volume_attachment|ebs_snapshot|ami|ecr_lifecycle|ecr_repository_policy|cloudfront_origin_access|cloudfront_cache_policy|cloudfront_origin_request_policy|cloudfront_response_headers_policy|cloudfront_function|eks_addon|eks_access|apigatewayv2_(?!api$)|api_gateway_(?!rest_api$))/;
+
+export const isAwsPlumbing = (type: string): boolean => AWS_PLUMBING.test(type);

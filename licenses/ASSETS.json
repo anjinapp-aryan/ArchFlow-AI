@@ -31,6 +31,13 @@
         "AWS logo variant of the AWS Cloud group icon is not vendored (regional and trademark restrictions)"
       ],
       "status": "bundled — commercial redistribution permission UNRESOLVED, gates production shipping",
+      "redistribution": {
+        "status": "unresolved",
+        "evidence": null,
+        "approvedBy": null,
+        "date": null,
+        "note": "scripts/deploy-web.mjs refuses a real (non-dry-run) deploy while this status is not \"approved\". Set it only after written AWS permission or an equivalent legal sign-off is recorded in docs/audits/AWS_LICENSING_DECISION.md."
+      },
       "shippedIn": [
         "packages/aws-architecture/src/icon-data.generated.json (embeds the SVG text; bundled into apps/web when the package is imported)"
       ],

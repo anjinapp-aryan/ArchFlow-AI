@@ -19,22 +19,18 @@ import {
   type CameraPlan,
   type TitleMeasurer,
 } from "@archflow/renderer-adapter";
-import {
-  aspectKey,
-  cameraFrameBounds,
-  contentBounds,
-  heldNotes,
-  labelScaler,
-} from "./framing.ts";
+import { aspectKey, cameraFrameBounds, contentBounds, heldNotes, labelScaler } from "./framing.ts";
 import { drawOutlines, storyTimeline, type Timeline } from "./overlay.ts";
 import {
   awsMode,
   awsUnderlay,
   canvasMeasure,
   createAwsScene,
+  legendLayoutFor,
   paintAwsOverlay,
   type AwsScene,
   type AwsStyleChoice,
+  type LegendView,
   type TextMeasure,
 } from "./aws-render.ts";
 
@@ -199,6 +195,7 @@ export class Player {
     // AWS containers, icons and badges (undefined for other diagrams): painted once icons are ready
     const aws = createAwsScene(doc, this.awsMeasure);
     this.aws = aws;
+    this.onSceneChange?.();
     void aws?.ready.then(() => {
       if (this.aws === aws) {
         this.plan = undefined;
@@ -268,7 +265,19 @@ export class Player {
   contentBounds(): Bounds | undefined {
     const info = this.engine.loaded;
     if (!info) return undefined;
-    return contentBounds(info.bounds, this.aws);
+    return contentBounds(info.bounds, this.aws, this.legendView);
+  }
+
+  /** Legend shown below the diagram (undefined = hidden). Not part of the document. */
+  legendView: LegendView | undefined;
+  /** Called after a document is loaded and its AWS scene (and legend) rebuilt. */
+  onSceneChange: (() => void) | undefined;
+
+  /** Show, hide or change the legend; the camera re-plans to include it. */
+  setLegend(view: LegendView | undefined): void {
+    this.legendView = view;
+    this.plan = undefined;
+    this.requestRender();
   }
 
   setAwsStyle(choice: AwsStyleChoice): void {
@@ -449,7 +458,19 @@ export class Player {
       this.text,
     );
     const surface = { width: w, height: h, bounds };
-    if (this.aws) paintAwsOverlay(ctx, surface, this.aws, list, at, mode, background);
+    if (this.aws) {
+      const info2 = info.bounds;
+      paintAwsOverlay(
+        ctx,
+        surface,
+        this.aws,
+        list,
+        at,
+        mode,
+        background,
+        legendLayoutFor(this.aws, info2, this.legendView),
+      );
+    }
     this.timeline?.overlay(ctx, surface, this.t);
     if (this.layer) {
       const [bx, by, bw, bh] = surface.bounds;

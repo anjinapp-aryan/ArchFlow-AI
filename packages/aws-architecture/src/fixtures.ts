@@ -260,8 +260,18 @@ function fixtureA(): CanonicalDocument {
       kind: "aws.availability-zone",
       parent: "vpc",
     }),
-    group({ id: "asg-a", label: "Auto Scaling group", kind: "aws.auto-scaling-group", parent: "az-a" }),
-    group({ id: "asg-b", label: "Auto Scaling group", kind: "aws.auto-scaling-group", parent: "az-b" }),
+    group({
+      id: "asg-a",
+      label: "Auto Scaling group",
+      kind: "aws.auto-scaling-group",
+      parent: "az-a",
+    }),
+    group({
+      id: "asg-b",
+      label: "Auto Scaling group",
+      kind: "aws.auto-scaling-group",
+      parent: "az-b",
+    }),
   ];
   const nodes = [
     node({ id: "users", label: "Users", service: "aws.general.users" }),
@@ -310,15 +320,7 @@ function fixtureA(): CanonicalDocument {
       t.respond("a.f.res2", fb, "200 OK");
       t.respond("a.f.res1", f1, "200 OK");
       t.t = Math.max(t.t, downEnd);
-      t.state(
-        "failover",
-        "a.f.up",
-        "ec2-a1",
-        "ok",
-        1000,
-        "Replaced by Auto Scaling",
-        "a.f.down",
-      );
+      t.state("failover", "a.f.up", "ec2-a1", "ok", 1000, "Replaced by Auto Scaling", "a.f.down");
     },
   );
 }
@@ -380,7 +382,12 @@ function fixtureB(): CanonicalDocument {
       }),
     );
     nodes.push(
-      node({ id: `nat-${z}`, label: "NAT gateway", service: "aws.vpc.nat-gateway", in: `pub-${z}` }),
+      node({
+        id: `nat-${z}`,
+        label: "NAT gateway",
+        service: "aws.vpc.nat-gateway",
+        in: `pub-${z}`,
+      }),
       node({ id: `web-${z}`, label: "Web tier", service: "aws.ec2", in: `asg-web-${z}` }),
       node({ id: `app-${z}`, label: "App tier", service: "aws.ec2", in: `asg-app-${z}` }),
     );
@@ -541,7 +548,13 @@ function fixtureD(): CanonicalDocument {
     node({ id: "client", label: "Client application", service: "aws.general.client" }),
     node({ id: "apigw", label: "Amazon API Gateway", service: "aws.api-gateway", in: r }),
     node({ id: "orders", label: "Order service", service: "aws.lambda", in: r }),
-    node({ id: "bus", label: "Amazon EventBridge", subtitle: "Event bus", service: "aws.eventbridge", in: r }),
+    node({
+      id: "bus",
+      label: "Amazon EventBridge",
+      subtitle: "Event bus",
+      service: "aws.eventbridge",
+      in: r,
+    }),
     node({ id: "q-fulfil", label: "Fulfillment queue", service: "aws.sqs", in: r }),
     node({ id: "topic", label: "Notifications topic", service: "aws.sns", in: r }),
     node({ id: "fulfil", label: "Fulfillment function", service: "aws.lambda", in: r }),
@@ -554,7 +567,14 @@ function fixtureD(): CanonicalDocument {
   const edges = [
     edge({ id: "e-client-api", from: "client", to: "apigw", label: "POST /orders", step: 1 }),
     edge({ id: "e-api-orders", from: "apigw", to: "orders", step: 2 }),
-    edge({ id: "e-orders-bus", from: "orders", to: "bus", label: "PutEvents", step: 3, async: true }),
+    edge({
+      id: "e-orders-bus",
+      from: "orders",
+      to: "bus",
+      label: "PutEvents",
+      step: 3,
+      async: true,
+    }),
     edge({
       id: "e-bus-fulfil",
       from: "bus",
@@ -564,7 +584,14 @@ function fixtureD(): CanonicalDocument {
       async: true,
     }),
     edge({ id: "e-bus-topic", from: "bus", to: "topic", label: "Rule: notify", async: true }),
-    edge({ id: "e-qf-fulfil", from: "q-fulfil", to: "fulfil", label: "Poll", step: 5, async: true }),
+    edge({
+      id: "e-qf-fulfil",
+      from: "q-fulfil",
+      to: "fulfil",
+      label: "Poll",
+      step: 5,
+      async: true,
+    }),
     edge({
       id: "e-qf-dlq",
       from: "q-fulfil",
@@ -591,7 +618,9 @@ function fixtureD(): CanonicalDocument {
       { id: "notify", label: "Notifications fan-out", parentFlowId: "order" },
     ],
     (t) => {
-      const q1 = t.packet("order", "d.req1", "client", "apigw", "request", { label: "POST /orders" });
+      const q1 = t.packet("order", "d.req1", "client", "apigw", "request", {
+        label: "POST /orders",
+      });
       const q2 = t.packet("order", "d.req2", "apigw", "orders", "request");
       t.packet("order", "d.evt", "orders", "bus", "event", { label: "OrderPlaced" });
       const start = t.t;
@@ -666,7 +695,12 @@ function fixtureE(): CanonicalDocument {
       }),
     );
     nodes.push(
-      node({ id: `nat-${z}`, label: "NAT gateway", service: "aws.vpc.nat-gateway", in: `pub-${z}` }),
+      node({
+        id: `nat-${z}`,
+        label: "NAT gateway",
+        service: "aws.vpc.nat-gateway",
+        in: `pub-${z}`,
+      }),
       node({
         id: `task-${z}`,
         label: "Orders service",
@@ -760,9 +794,12 @@ function fixtureE(): CanonicalDocument {
       t.respond("e.m.cache.res", c, "Miss");
       const d = t.packet("cache-miss", "e.m.db", "task-a", "rds-a", "request", { label: "SELECT" });
       t.respond("e.m.db.res", d);
-      for (let i = m.length; i >= 1; i--) t.respond(`e.m.res${i}`, m[i - 1]!, i === 1 ? "200 OK" : undefined);
+      for (let i = m.length; i >= 1; i--)
+        t.respond(`e.m.res${i}`, m[i - 1]!, i === 1 ? "200 OK" : undefined);
       t.t += 400;
-      const h1 = t.packet("cache-hit", "e.h.req1", "users", "igw", "request", { label: "GET /orders/42" });
+      const h1 = t.packet("cache-hit", "e.h.req1", "users", "igw", "request", {
+        label: "GET /orders/42",
+      });
       const h2 = t.packet("cache-hit", "e.h.req2", "igw", "alb", "request");
       const h3 = t.packet("cache-hit", "e.h.req3", "alb", "task-b", "request");
       const hc = t.packet("cache-hit", "e.h.cache", "task-b", "cache-a", "request", {

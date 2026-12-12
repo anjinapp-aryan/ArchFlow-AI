@@ -1,0 +1,875 @@
+{
+  "schema": "archflow/canonical@1",
+  "schemaMinor": 6,
+  "diagram": {
+    "id": "aws-b-three-tier",
+    "name": "Three-tier web application on Amazon EC2 and Amazon RDS",
+    "description": "Internet-facing Application Load Balancer in front of a web tier, internal Application Load Balancer in front of an application tier, and a Multi-AZ Amazon RDS database, spread over two Availability Zones.",
+    "nodes": [
+      {
+        "id": "users",
+        "label": "Users",
+        "kind": "user",
+        "x": 40,
+        "y": 160,
+        "w": 120,
+        "h": 96,
+        "service": "aws.general.users"
+      },
+      {
+        "id": "igw",
+        "label": "Internet gateway",
+        "kind": "gateway",
+        "x": 682,
+        "y": 160,
+        "w": 120,
+        "h": 96,
+        "groupId": "vpc",
+        "service": "aws.vpc.internet-gateway"
+      },
+      {
+        "id": "alb",
+        "label": "Internet-facing ALB",
+        "kind": "balancer",
+        "x": 882,
+        "y": 160,
+        "w": 120,
+        "h": 96,
+        "groupId": "vpc",
+        "service": "aws.elb.alb"
+      },
+      {
+        "id": "ialb",
+        "label": "Internal ALB",
+        "kind": "balancer",
+        "x": 782,
+        "y": 584,
+        "w": 120,
+        "h": 96,
+        "groupId": "vpc",
+        "service": "aws.elb.alb"
+      },
+      {
+        "id": "nat-a",
+        "label": "NAT gateway",
+        "kind": "gateway",
+        "x": 360,
+        "y": 400,
+        "w": 120,
+        "h": 96,
+        "groupId": "pub-a",
+        "service": "aws.vpc.nat-gateway"
+      },
+      {
+        "id": "web-a",
+        "label": "Web tier",
+        "kind": "service",
+        "x": 607,
+        "y": 408,
+        "w": 120,
+        "h": 96,
+        "groupId": "asg-web-a",
+        "service": "aws.ec2"
+      },
+      {
+        "id": "app-a",
+        "label": "App tier",
+        "kind": "service",
+        "x": 507,
+        "y": 792,
+        "w": 120,
+        "h": 96,
+        "groupId": "asg-app-a",
+        "service": "aws.ec2"
+      },
+      {
+        "id": "nat-b",
+        "label": "NAT gateway",
+        "kind": "gateway",
+        "x": 910,
+        "y": 400,
+        "w": 120,
+        "h": 96,
+        "groupId": "pub-b",
+        "service": "aws.vpc.nat-gateway"
+      },
+      {
+        "id": "web-b",
+        "label": "Web tier",
+        "kind": "service",
+        "x": 1157,
+        "y": 408,
+        "w": 120,
+        "h": 96,
+        "groupId": "asg-web-b",
+        "service": "aws.ec2"
+      },
+      {
+        "id": "app-b",
+        "label": "App tier",
+        "kind": "service",
+        "x": 1057,
+        "y": 792,
+        "w": 120,
+        "h": 96,
+        "groupId": "asg-app-b",
+        "service": "aws.ec2"
+      },
+      {
+        "id": "rds-a",
+        "label": "RDS primary",
+        "kind": "db",
+        "x": 507,
+        "y": 1016,
+        "w": 120,
+        "h": 96,
+        "groupId": "data-a",
+        "service": "aws.rds",
+        "config": {
+          "engine": "postgres",
+          "multiAz": "true",
+          "role": "primary"
+        }
+      },
+      {
+        "id": "rds-b",
+        "label": "RDS standby",
+        "kind": "db",
+        "x": 1057,
+        "y": 1016,
+        "w": 120,
+        "h": 96,
+        "groupId": "data-b",
+        "service": "aws.rds",
+        "config": {
+          "engine": "postgres",
+          "multiAz": "true",
+          "role": "standby"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e-users-igw",
+        "from": "users",
+        "to": "igw",
+        "label": "HTTPS",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "step": 1
+      },
+      {
+        "id": "e-igw-alb",
+        "from": "igw",
+        "to": "alb",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "step": 2
+      },
+      {
+        "id": "e-alb-web-a",
+        "from": "alb",
+        "to": "web-a",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "step": 3,
+        "waypoints": [
+          {
+            "x": 922,
+            "y": 318
+          },
+          {
+            "x": 667,
+            "y": 318
+          }
+        ]
+      },
+      {
+        "id": "e-alb-web-b",
+        "from": "alb",
+        "to": "web-b",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "waypoints": [
+          {
+            "x": 962,
+            "y": 318
+          },
+          {
+            "x": 1217,
+            "y": 318
+          }
+        ]
+      },
+      {
+        "id": "e-web-a-ialb",
+        "from": "web-a",
+        "to": "ialb",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "step": 4,
+        "waypoints": [
+          {
+            "x": 667,
+            "y": 544
+          },
+          {
+            "x": 822,
+            "y": 544
+          }
+        ]
+      },
+      {
+        "id": "e-web-b-ialb",
+        "from": "web-b",
+        "to": "ialb",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "waypoints": [
+          {
+            "x": 1217,
+            "y": 544
+          },
+          {
+            "x": 862,
+            "y": 544
+          }
+        ]
+      },
+      {
+        "id": "e-ialb-app-a",
+        "from": "ialb",
+        "to": "app-a",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "step": 5,
+        "waypoints": [
+          {
+            "x": 822,
+            "y": 736
+          },
+          {
+            "x": 567,
+            "y": 736
+          }
+        ]
+      },
+      {
+        "id": "e-ialb-app-b",
+        "from": "ialb",
+        "to": "app-b",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "waypoints": [
+          {
+            "x": 862,
+            "y": 736
+          },
+          {
+            "x": 1117,
+            "y": 736
+          }
+        ]
+      },
+      {
+        "id": "e-app-a-rds",
+        "from": "app-a",
+        "to": "rds-a",
+        "label": "SQL",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "step": 6
+      },
+      {
+        "id": "e-app-b-rds",
+        "from": "app-b",
+        "to": "rds-a",
+        "label": "SQL",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "waypoints": [
+          {
+            "x": 1117,
+            "y": 952
+          },
+          {
+            "x": 587,
+            "y": 952
+          }
+        ]
+      },
+      {
+        "id": "e-rds-replication",
+        "from": "rds-a",
+        "to": "rds-b",
+        "label": "Synchronous replication",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "dashed",
+        "routing": "orthogonal",
+        "interaction": "async_message"
+      }
+    ],
+    "groups": [
+      {
+        "id": "cloud",
+        "label": "AWS Cloud",
+        "kind": "aws.cloud",
+        "frame": {
+          "x": 240,
+          "y": 40,
+          "w": 1204,
+          "h": 1192
+        }
+      },
+      {
+        "id": "region",
+        "label": "Region us-east-1",
+        "parentId": "cloud",
+        "kind": "aws.region",
+        "frame": {
+          "x": 264,
+          "y": 80,
+          "w": 1156,
+          "h": 1128
+        }
+      },
+      {
+        "id": "vpc",
+        "label": "VPC 10.0.0.0/16",
+        "parentId": "region",
+        "kind": "aws.vpc",
+        "frame": {
+          "x": 288,
+          "y": 120,
+          "w": 1108,
+          "h": 1064
+        }
+      },
+      {
+        "id": "az-a",
+        "label": "Availability Zone us-east-1a",
+        "parentId": "vpc",
+        "kind": "aws.availability-zone",
+        "frame": {
+          "x": 312,
+          "y": 288,
+          "w": 510,
+          "h": 872
+        }
+      },
+      {
+        "id": "pub-a",
+        "label": "Public subnet 10.0.0.0/24",
+        "parentId": "az-a",
+        "kind": "aws.subnet.public",
+        "frame": {
+          "x": 336,
+          "y": 328,
+          "w": 462,
+          "h": 224
+        }
+      },
+      {
+        "id": "app-a",
+        "label": "Private subnet (app) 10.0.2.0/24",
+        "parentId": "az-a",
+        "kind": "aws.subnet.private",
+        "frame": {
+          "x": 336,
+          "y": 712,
+          "w": 462,
+          "h": 224
+        }
+      },
+      {
+        "id": "data-a",
+        "label": "Private subnet (data) 10.0.4.0/24",
+        "parentId": "az-a",
+        "kind": "aws.subnet.private",
+        "frame": {
+          "x": 336,
+          "y": 976,
+          "w": 462,
+          "h": 160
+        }
+      },
+      {
+        "id": "asg-web-a",
+        "label": "Auto Scaling group",
+        "parentId": "pub-a",
+        "kind": "aws.auto-scaling-group",
+        "frame": {
+          "x": 560,
+          "y": 368,
+          "w": 214,
+          "h": 160
+        }
+      },
+      {
+        "id": "asg-app-a",
+        "label": "Auto Scaling group",
+        "parentId": "app-a",
+        "kind": "aws.auto-scaling-group",
+        "frame": {
+          "x": 460,
+          "y": 752,
+          "w": 214,
+          "h": 160
+        }
+      },
+      {
+        "id": "az-b",
+        "label": "Availability Zone us-east-1b",
+        "parentId": "vpc",
+        "kind": "aws.availability-zone",
+        "frame": {
+          "x": 862,
+          "y": 288,
+          "w": 510,
+          "h": 872
+        }
+      },
+      {
+        "id": "pub-b",
+        "label": "Public subnet 10.0.1.0/24",
+        "parentId": "az-b",
+        "kind": "aws.subnet.public",
+        "frame": {
+          "x": 886,
+          "y": 328,
+          "w": 462,
+          "h": 224
+        }
+      },
+      {
+        "id": "app-b",
+        "label": "Private subnet (app) 10.0.3.0/24",
+        "parentId": "az-b",
+        "kind": "aws.subnet.private",
+        "frame": {
+          "x": 886,
+          "y": 712,
+          "w": 462,
+          "h": 224
+        }
+      },
+      {
+        "id": "data-b",
+        "label": "Private subnet (data) 10.0.5.0/24",
+        "parentId": "az-b",
+        "kind": "aws.subnet.private",
+        "frame": {
+          "x": 886,
+          "y": 976,
+          "w": 462,
+          "h": 160
+        }
+      },
+      {
+        "id": "asg-web-b",
+        "label": "Auto Scaling group",
+        "parentId": "pub-b",
+        "kind": "aws.auto-scaling-group",
+        "frame": {
+          "x": 1110,
+          "y": 368,
+          "w": 214,
+          "h": 160
+        }
+      },
+      {
+        "id": "asg-app-b",
+        "label": "Auto Scaling group",
+        "parentId": "app-b",
+        "kind": "aws.auto-scaling-group",
+        "frame": {
+          "x": 1010,
+          "y": 752,
+          "w": 214,
+          "h": 160
+        }
+      }
+    ]
+  },
+  "scenario": {
+    "id": "aws-b-three-tier-scenario",
+    "name": "Three-tier web application on Amazon EC2 and Amazon RDS",
+    "diagramId": "aws-b-three-tier",
+    "durationMs": 18000,
+    "flows": [
+      {
+        "id": "request",
+        "label": "Request through all three tiers"
+      },
+      {
+        "id": "replication",
+        "label": "Multi-AZ replication",
+        "parentFlowId": "request"
+      },
+      {
+        "id": "failover",
+        "label": "Web instance failure and failover"
+      }
+    ],
+    "events": [
+      {
+        "type": "packet",
+        "id": "b.req1",
+        "t": 0,
+        "durationMs": 500,
+        "flowId": "request",
+        "from": "users",
+        "to": "igw",
+        "edgeId": "e-users-igw",
+        "variant": "request",
+        "label": "GET /orders"
+      },
+      {
+        "type": "packet",
+        "id": "b.req2",
+        "t": 600,
+        "durationMs": 500,
+        "flowId": "request",
+        "from": "igw",
+        "to": "alb",
+        "edgeId": "e-igw-alb",
+        "variant": "request"
+      },
+      {
+        "type": "packet",
+        "id": "b.req3",
+        "t": 1200,
+        "durationMs": 500,
+        "flowId": "request",
+        "from": "alb",
+        "to": "web-a",
+        "edgeId": "e-alb-web-a",
+        "variant": "request"
+      },
+      {
+        "type": "packet",
+        "id": "b.req4",
+        "t": 1800,
+        "durationMs": 500,
+        "flowId": "request",
+        "from": "web-a",
+        "to": "ialb",
+        "edgeId": "e-web-a-ialb",
+        "variant": "request"
+      },
+      {
+        "type": "packet",
+        "id": "b.req5",
+        "t": 2400,
+        "durationMs": 500,
+        "flowId": "request",
+        "from": "ialb",
+        "to": "app-a",
+        "edgeId": "e-ialb-app-a",
+        "variant": "request"
+      },
+      {
+        "type": "packet",
+        "id": "b.req6",
+        "t": 3000,
+        "durationMs": 500,
+        "flowId": "request",
+        "from": "app-a",
+        "to": "rds-a",
+        "edgeId": "e-app-a-rds",
+        "variant": "request"
+      },
+      {
+        "type": "packet",
+        "id": "b.repl",
+        "t": 3600,
+        "durationMs": 500,
+        "flowId": "replication",
+        "from": "rds-a",
+        "to": "rds-b",
+        "edgeId": "e-rds-replication",
+        "variant": "event",
+        "label": "Replicate"
+      },
+      {
+        "type": "packet",
+        "id": "b.res6",
+        "t": 4200,
+        "durationMs": 500,
+        "flowId": "request",
+        "from": "rds-a",
+        "to": "app-a",
+        "edgeId": "e-app-a-rds",
+        "variant": "response",
+        "respondsTo": "b.req6"
+      },
+      {
+        "type": "packet",
+        "id": "b.res5",
+        "t": 4800,
+        "durationMs": 500,
+        "flowId": "request",
+        "from": "app-a",
+        "to": "ialb",
+        "edgeId": "e-ialb-app-a",
+        "variant": "response",
+        "respondsTo": "b.req5"
+      },
+      {
+        "type": "packet",
+        "id": "b.res4",
+        "t": 5400,
+        "durationMs": 500,
+        "flowId": "request",
+        "from": "ialb",
+        "to": "web-a",
+        "edgeId": "e-web-a-ialb",
+        "variant": "response",
+        "respondsTo": "b.req4"
+      },
+      {
+        "type": "packet",
+        "id": "b.res3",
+        "t": 6000,
+        "durationMs": 500,
+        "flowId": "request",
+        "from": "web-a",
+        "to": "alb",
+        "edgeId": "e-alb-web-a",
+        "variant": "response",
+        "respondsTo": "b.req3"
+      },
+      {
+        "type": "packet",
+        "id": "b.res2",
+        "t": 6600,
+        "durationMs": 500,
+        "flowId": "request",
+        "from": "alb",
+        "to": "igw",
+        "edgeId": "e-igw-alb",
+        "variant": "response",
+        "respondsTo": "b.req2"
+      },
+      {
+        "type": "packet",
+        "id": "b.res1",
+        "t": 7200,
+        "durationMs": 500,
+        "flowId": "request",
+        "from": "igw",
+        "to": "users",
+        "edgeId": "e-users-igw",
+        "variant": "response",
+        "respondsTo": "b.req1"
+      },
+      {
+        "type": "packet",
+        "id": "b.f.req1",
+        "t": 8200,
+        "durationMs": 500,
+        "flowId": "failover",
+        "from": "users",
+        "to": "igw",
+        "edgeId": "e-users-igw",
+        "variant": "request"
+      },
+      {
+        "type": "packet",
+        "id": "b.f.req2",
+        "t": 8800,
+        "durationMs": 500,
+        "flowId": "failover",
+        "from": "igw",
+        "to": "alb",
+        "edgeId": "e-igw-alb",
+        "variant": "request"
+      },
+      {
+        "type": "packet",
+        "id": "b.f.err",
+        "t": 9400,
+        "durationMs": 500,
+        "flowId": "failover",
+        "from": "alb",
+        "to": "web-a",
+        "edgeId": "e-alb-web-a",
+        "variant": "error",
+        "label": "Health check failed"
+      },
+      {
+        "type": "node_state",
+        "id": "b.f.down",
+        "t": 9900,
+        "durationMs": 4000,
+        "flowId": "failover",
+        "nodeId": "web-a",
+        "state": "down",
+        "label": "Instance failed"
+      },
+      {
+        "type": "packet",
+        "id": "b.f.req3",
+        "t": 10000,
+        "durationMs": 500,
+        "flowId": "failover",
+        "from": "alb",
+        "to": "web-b",
+        "edgeId": "e-alb-web-b",
+        "variant": "request",
+        "fallbackOf": "b.f.err",
+        "label": "Failover"
+      },
+      {
+        "type": "packet",
+        "id": "b.f.req4",
+        "t": 10600,
+        "durationMs": 500,
+        "flowId": "failover",
+        "from": "web-b",
+        "to": "ialb",
+        "edgeId": "e-web-b-ialb",
+        "variant": "request"
+      },
+      {
+        "type": "packet",
+        "id": "b.f.req5",
+        "t": 11200,
+        "durationMs": 500,
+        "flowId": "failover",
+        "from": "ialb",
+        "to": "app-b",
+        "edgeId": "e-ialb-app-b",
+        "variant": "request"
+      },
+      {
+        "type": "packet",
+        "id": "b.f.req6",
+        "t": 11800,
+        "durationMs": 500,
+        "flowId": "failover",
+        "from": "app-b",
+        "to": "rds-a",
+        "edgeId": "e-app-b-rds",
+        "variant": "request"
+      },
+      {
+        "type": "packet",
+        "id": "b.f.res6",
+        "t": 12400,
+        "durationMs": 500,
+        "flowId": "failover",
+        "from": "rds-a",
+        "to": "app-b",
+        "edgeId": "e-app-b-rds",
+        "variant": "response",
+        "respondsTo": "b.f.req6"
+      },
+      {
+        "type": "packet",
+        "id": "b.f.res5",
+        "t": 13000,
+        "durationMs": 500,
+        "flowId": "failover",
+        "from": "app-b",
+        "to": "ialb",
+        "edgeId": "e-ialb-app-b",
+        "variant": "response",
+        "respondsTo": "b.f.req5"
+      },
+      {
+        "type": "packet",
+        "id": "b.f.res4",
+        "t": 13600,
+        "durationMs": 500,
+        "flowId": "failover",
+        "from": "ialb",
+        "to": "web-b",
+        "edgeId": "e-web-b-ialb",
+        "variant": "response",
+        "respondsTo": "b.f.req4"
+      },
+      {
+        "type": "packet",
+        "id": "b.f.res3",
+        "t": 14200,
+        "durationMs": 500,
+        "flowId": "failover",
+        "from": "web-b",
+        "to": "alb",
+        "edgeId": "e-alb-web-b",
+        "variant": "response",
+        "respondsTo": "b.f.req3"
+      },
+      {
+        "type": "packet",
+        "id": "b.f.res2",
+        "t": 14800,
+        "durationMs": 500,
+        "flowId": "failover",
+        "from": "alb",
+        "to": "igw",
+        "edgeId": "e-igw-alb",
+        "variant": "response",
+        "respondsTo": "b.f.req2"
+      },
+      {
+        "type": "packet",
+        "id": "b.f.res1",
+        "t": 15400,
+        "durationMs": 500,
+        "flowId": "failover",
+        "from": "igw",
+        "to": "users",
+        "edgeId": "e-users-igw",
+        "variant": "response",
+        "respondsTo": "b.f.req1"
+      },
+      {
+        "type": "node_state",
+        "id": "b.f.up",
+        "t": 16000,
+        "durationMs": 1000,
+        "flowId": "failover",
+        "nodeId": "web-a",
+        "state": "ok",
+        "label": "Replaced by Auto Scaling",
+        "recovers": "b.f.down"
+      }
+    ]
+  },
+  "presentation": {
+    "theme": "light"
+  }
+}

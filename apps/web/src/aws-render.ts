@@ -1,10 +1,16 @@
 import {
   AWS_GROUP_STYLES,
+  buildAwsLegend,
   getService,
   groupIcon,
+  iconAsset,
+  layoutLegend,
+  legendMetrics,
   serviceIcon,
   type AwsGroupStyle,
   type AwsIconAsset,
+  type AwsLegendEntry,
+  type LegendLayout,
 } from "@archflow/aws-architecture";
 import type { CanonicalDocument, CanonicalNode, Rect } from "@archflow/canonical-model";
 import type { DisplayList } from "@archflow/engine-host";
@@ -126,7 +132,6 @@ function typedAncestors(doc: CanonicalDocument, node: CanonicalNode): string[] {
   return out;
 }
 
-
 /** Where a tile's label lines go: centred under the icon, wrapped to two lines. */
 export function tileGeometry(
   node: { x: number; y: number; w: number; h: number; label: string; subtitle?: string },
@@ -212,7 +217,10 @@ export function layoutAwsScene(doc: CanonicalDocument, measure: TextMeasure): Aw
     const wl = (t: string): number => measure(t, GROUP_LABEL_PX, GROUP_LABEL_WEIGHT);
     const { x, y, w } = c.frame;
     const left = style.icon ? x + GROUP_ICON_PX + 8 : x + GROUP_PAD;
-    const room = Math.max(12, (style.labelAlign === "center" ? x + w - GROUP_PAD : x + w) - left - GROUP_PAD);
+    const room = Math.max(
+      12,
+      (style.labelAlign === "center" ? x + w - GROUP_PAD : x + w) - left - GROUP_PAD,
+    );
     const text = ellipsize(c.label, room, wl);
     const tw = wl(text);
     const lx = style.labelAlign === "center" ? x + w / 2 - tw / 2 : left;
@@ -294,8 +302,20 @@ export interface AwsPalette {
 }
 
 export const AWS_PALETTES: Readonly<Record<AwsMode, AwsPalette>> = {
-  light: { mode: "light", text: "#232F3E", muted: "#5F6B7A", badgeFill: "#232F3E", badgeText: "#FFFFFF" },
-  dark: { mode: "dark", text: "#F2F6FF", muted: "#AAB7C8", badgeFill: "#FFFFFF", badgeText: "#232F3E" },
+  light: {
+    mode: "light",
+    text: "#232F3E",
+    muted: "#5F6B7A",
+    badgeFill: "#232F3E",
+    badgeText: "#FFFFFF",
+  },
+  dark: {
+    mode: "dark",
+    text: "#F2F6FF",
+    muted: "#AAB7C8",
+    badgeFill: "#FFFFFF",
+    badgeText: "#232F3E",
+  },
 };
 
 /** Light AWS look on light backgrounds, dark on dark ones (unless the user chose one). */
@@ -338,7 +358,7 @@ export function containerSurface(
 ): string {
   const byId = new Map(layout.containers.map((x) => [x.id, x]));
   const seen = new Set<string>();
-  for (let cur: ContainerLayout | undefined = c; cur && !seen.has(cur.id); ) {
+  for (let cur: ContainerLayout | undefined = c; cur && !seen.has(cur.id);) {
     seen.add(cur.id);
     const f = groupColors(cur.style, mode).fill;
     if (f) return f;
@@ -426,13 +446,14 @@ export interface AwsScene {
   isReady(): boolean;
   /** Decoded icon per asset key (filled when ready). */
   images: ReadonlyMap<string, CanvasImageSource>;
+  /** The legend of the diagram (derived from the document, never stored in it). */
+  legend: readonly AwsLegendEntry[];
+  /** Text measure the scene's layouts use. */
+  measure: TextMeasure;
 }
 
 /** Build the scene of a document, or undefined when it has no typed services or containers. */
-export function createAwsScene(
-  doc: CanonicalDocument,
-  measure: TextMeasure,
-): AwsScene | undefined {
+export function createAwsScene(doc: CanonicalDocument, measure: TextMeasure): AwsScene | undefined {
   if (!hasTypedContent(doc)) return undefined;
   const layout = layoutAwsScene(doc, measure);
   const assets = new Map<string, AwsIconAsset>();
@@ -450,7 +471,195 @@ export function createAwsScene(
   ).then(() => {
     done = true;
   });
-  return { doc, layout, ready, isReady: () => done, images };
+  return {
+    doc,
+    layout,
+    ready,
+    isReady: () => done,
+    images,
+    legend: buildAwsLegend(doc),
+    measure,
+  };
+}
+
+// --- legend: placement and painting --------------------------------------------------------------
+
+/** How the legend is shown; undefined where a view is optional means "no legend". */
+export interface LegendView {
+  /** `"auto"` = compact for large legends. */
+  compact: boolean | "auto";
+}
+
+const legendCache = new WeakMap<AwsScene, Map<string, LegendLayout | undefined>>();
+
+/**
+ * Legend placed below everything the diagram draws (the engine's content and the AWS layers),
+ * so it never overlaps it. Cached per scene, content bounds and compactness.
+ */
+export function legendLayoutFor(
+  scene: AwsScene | undefined,
+  engine: Bounds,
+  view: LegendView | undefined,
+): LegendLayout | undefined {
+  if (!scene || !view || scene.legend.length === 0) return undefined;
+  const base = unionBounds(engine, scene.layout.bounds);
+  const key = `${base.join(",")}|${String(view.compact)}`;
+  let cache = legendCache.get(scene);
+  if (!cache) legendCache.set(scene, (cache = new Map()));
+  if (!cache.has(key))
+    cache.set(
+      key,
+      layoutLegend(scene.legend, base, { measure: scene.measure, compact: view.compact }),
+    );
+  return cache.get(key);
+}
+
+/** Connector colours the renderer uses for these conventions (connector-style.ts). */
+const LEGEND_TONES: Readonly<Record<string, string>> = {
+  monitoring: "#2dd4bf",
+  response: "#94a3b8",
+};
+
+/** Icon asset of a legend entry for this look (dark variant when the package has one). */
+export function legendIcon(entry: AwsLegendEntry, mode: AwsMode): AwsIconAsset | undefined {
+  if (entry.iconKey === undefined) return undefined;
+  return (
+    (mode === "dark" ? iconAsset(`${entry.iconKey}.dark`) : undefined) ?? iconAsset(entry.iconKey)
+  );
+}
+
+/** Legend panel in world coordinates (transform already set by the caller). */
+export function paintLegend(
+  ctx: OverlayContext,
+  scene: AwsScene,
+  legend: LegendLayout,
+  mode: AwsMode,
+  background: string,
+): void {
+  const pal = AWS_PALETTES[mode];
+  const m = legendMetrics(legend.compact);
+  const { rect } = legend;
+  ctx.save();
+  ctx.globalAlpha = 1;
+  ctx.setLineDash([]);
+  ctx.fillStyle = background;
+  ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+  ctx.strokeStyle = pal.muted;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = pal.text;
+  ctx.font = `700 ${m.titlePx}px ${AWS_FONT}`;
+  ctx.fillText(legend.title.text, legend.title.box.x, legend.title.box.y + legend.title.box.h / 2);
+  for (const h of legend.headings) {
+    ctx.font = `${h.level === 1 ? 700 : 600} ${h.level === 1 ? m.h1Px : m.h2Px}px ${AWS_FONT}`;
+    ctx.fillStyle = h.level === 1 ? pal.text : pal.muted;
+    ctx.fillText(h.text, h.box.x, h.box.y + h.box.h * (h.level === 1 ? 0.62 : 0.55));
+  }
+  ctx.font = `400 ${m.labelPx}px ${AWS_FONT}`;
+  for (const it of legend.items) {
+    const e = it.entry;
+    paintLegendSample(ctx, e, it.sample, mode, background, (asset, box) =>
+      drawIcon(ctx, scene, asset, box),
+    );
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.font = `400 ${m.labelPx}px ${AWS_FONT}`;
+    ctx.fillStyle = pal.text;
+    ctx.fillText(it.text, it.labelBox.x, it.labelBox.y + it.labelBox.h / 2);
+  }
+  ctx.restore();
+}
+
+/**
+ * Sample of one legend entry in `s`: the service icon, the container swatch (with its group
+ * icon) or the connector line. `icon` draws a decoded icon (the legend panel and the diagram
+ * share this painter, so they always look the same).
+ */
+export function paintLegendSample(
+  ctx: OverlayContext,
+  e: AwsLegendEntry,
+  s: Rect,
+  mode: AwsMode,
+  background: string,
+  icon: (asset: AwsIconAsset | undefined, box: Rect) => void,
+): void {
+  if (e.kind === "service") {
+    icon(legendIcon(e, mode), s);
+  } else if (e.kind === "connection") {
+    paintConnectionSample(ctx, e, s, AWS_PALETTES[mode], background);
+  } else if (e.swatch) {
+    const dark = mode === "dark";
+    const stroke = dark ? e.swatch.strokeDark : e.swatch.stroke;
+    const fill = dark ? e.swatch.fillDark : e.swatch.fill;
+    ctx.save();
+    if (fill) {
+      ctx.fillStyle = fill;
+      ctx.fillRect(s.x, s.y, s.w, s.h);
+    }
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash(dashFor(e.swatch.line));
+    ctx.lineCap = e.swatch.line === "dotted" ? "round" : "butt";
+    ctx.strokeRect(s.x, s.y, s.w, s.h);
+    ctx.restore();
+    icon(legendIcon(e, mode), { x: s.x + 2, y: s.y + 2, w: s.h - 4, h: s.h - 4 });
+  }
+}
+
+function paintConnectionSample(
+  ctx: OverlayContext,
+  e: AwsLegendEntry,
+  s: Rect,
+  pal: AwsPalette,
+  background: string,
+): void {
+  const cy = s.y + s.h / 2;
+  if (e.connection === "step") {
+    const r = Math.min(BADGE_R, s.h / 2);
+    ctx.beginPath();
+    ctx.arc(s.x + s.w / 2, cy, r, 0, 2 * Math.PI);
+    ctx.fillStyle = pal.badgeFill;
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = background;
+    ctx.stroke();
+    ctx.fillStyle = pal.badgeText;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `700 ${r * 1.1}px ${AWS_FONT}`;
+    ctx.fillText("1", s.x + s.w / 2, cy + 0.5);
+    return;
+  }
+  const color = LEGEND_TONES[e.connection ?? ""] ?? pal.text;
+  const x1 = s.x + s.w - 7;
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = e.connection === "monitoring" ? 1.5 : 2;
+  ctx.setLineDash(dashFor(e.line ?? "solid"));
+  ctx.lineCap = e.line === "dotted" ? "round" : "butt";
+  ctx.beginPath();
+  ctx.moveTo(s.x + 1, cy);
+  ctx.lineTo(x1, cy);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.lineCap = "butt";
+  if (e.arrow === true) {
+    ctx.beginPath();
+    ctx.moveTo(x1 + 7, cy);
+    ctx.lineTo(x1, cy - 4);
+    ctx.lineTo(x1, cy + 4);
+    ctx.closePath();
+    if (e.connection === "monitoring" || e.connection === "response") ctx.stroke();
+    else ctx.fill();
+  }
+  if (e.connection === "traffic") {
+    ctx.beginPath();
+    ctx.arc(s.x + s.w * 0.4, cy, 3.5, 0, 2 * Math.PI);
+    ctx.fillStyle = pal.badgeFill;
+    ctx.fill();
+  }
 }
 
 /** Text measure on a 2D context with the tile font. */
@@ -560,7 +769,8 @@ export function nodeStateAt(
       chosen = { state: e.state, t: e.t, ...(e.label !== undefined ? { label: e.label } : {}) };
   }
   if (!chosen || chosen.state === "ok") return undefined;
-  const name = chosen.state === "down" ? "Down" : chosen.state[0]!.toUpperCase() + chosen.state.slice(1);
+  const name =
+    chosen.state === "down" ? "Down" : chosen.state[0]!.toUpperCase() + chosen.state.slice(1);
   return { state: chosen.state, label: chosen.label ?? name };
 }
 
@@ -599,9 +809,10 @@ export function paintAwsOverlay(
   at: number,
   mode: AwsMode,
   background: string,
+  legend?: LegendLayout,
 ): void {
   const { layout } = scene;
-  if (layout.tiles.length === 0 && layout.badges.length === 0) return;
+  if (layout.tiles.length === 0 && layout.badges.length === 0 && !legend) return;
   const [bx, by, bw, bh] = surface.bounds;
   const k = Math.min(surface.width / bw, surface.height / bh);
   const ox = (surface.width - bw * k) / 2 - bx * k;
@@ -624,7 +835,8 @@ export function paintAwsOverlay(
     // the engine box is invisible in the normal state (it has the colour beneath); in another
     // state it is tinted and ringed by the engine, and the tile is drawn on it
     const surface = surfaceColor(layout, t, mode, background);
-    const tinted = body !== undefined && body.fill >= 0 && rgbHex(body.fill) !== surface.toLowerCase();
+    const tinted =
+      body !== undefined && body.fill >= 0 && rgbHex(body.fill) !== surface.toLowerCase();
     const under = tinted ? rgbHex(body.fill) : surface;
     ctx.save();
     applyTransform(ctx, body?.transform ?? null);
@@ -686,6 +898,7 @@ export function paintAwsOverlay(
     ctx.fillStyle = pal.badgeText;
     ctx.fillText(String(b.step), b.x, b.y + 0.5);
   }
+  if (legend) paintLegend(ctx, scene, legend, mode, background);
   ctx.restore();
 }
 

@@ -210,6 +210,15 @@
           </button>
           <button
             role="tab"
+            id="side-tab-build"
+            aria-controls="pane-build"
+            aria-selected="false"
+            tabindex="-1"
+          >
+            Build
+          </button>
+          <button
+            role="tab"
             id="side-tab-scenario"
             aria-controls="pane-scenario"
             aria-selected="false"
@@ -374,6 +383,107 @@
         </section>
 
         <section
+          id="pane-build"
+          class="pane aws-editor"
+          role="tabpanel"
+          aria-labelledby="side-tab-build"
+          hidden
+        >
+          <div id="aws-ed-intro">
+            <p class="muted small">
+              Build an AWS architecture by dragging services from the palette onto containers.
+              Containers follow the AWS hierarchy (Region, VPC, Availability Zone, subnets), and a
+              drop that breaks it is refused with the reason. Nothing is replaced until you confirm.
+            </p>
+            <div class="pane-actions">
+              <button type="button" id="aws-ed-start-current" class="primary">
+                Edit current diagram
+              </button>
+              <button type="button" id="aws-ed-start-new">New AWS diagram</button>
+            </div>
+          </div>
+          <div
+            id="aws-ed-confirm"
+            class="aws-ed-confirm"
+            role="alertdialog"
+            aria-label="Confirm"
+            hidden
+          >
+            <div id="aws-ed-confirm-text"></div>
+            <div class="pane-actions">
+              <button type="button" id="aws-ed-confirm-ok" class="primary">Start editing</button>
+              <button type="button" id="aws-ed-confirm-cancel">Cancel</button>
+            </div>
+          </div>
+          <p id="aws-ed-status" class="aws-ed-status small" role="status" aria-live="polite"></p>
+          <div id="aws-ed-session" hidden>
+            <div class="pane-actions as-bar" role="toolbar" aria-label="Editor tools">
+              <button type="button" id="aws-ed-undo" disabled>Undo</button>
+              <button type="button" id="aws-ed-redo" disabled>Redo</button>
+              <button
+                type="button"
+                id="aws-ed-tidy"
+                title="Lay out the diagram again but keep the positions you set by hand"
+              >
+                Tidy up
+              </button>
+              <button
+                type="button"
+                id="aws-ed-relayout"
+                title="Lay out everything again, including manual positions"
+              >
+                Re-layout all
+              </button>
+              <button type="button" id="aws-ed-done" title="Leave the editor and keep the diagram">
+                Done
+              </button>
+              <button
+                type="button"
+                id="aws-ed-discard"
+                title="Leave the editor and bring back the source from before editing"
+              >
+                Discard changes
+              </button>
+            </div>
+            <label class="field">
+              <span class="field-label">Elements</span>
+              <select id="aws-ed-outline" size="7" aria-label="Elements of the diagram"></select>
+            </label>
+            <div id="aws-ed-inspector" class="aws-ed-inspector" aria-label="Inspector"></div>
+          </div>
+          <section id="aws-legend" class="aws-legend" aria-labelledby="aws-legend-h" hidden>
+            <h3 class="aws-ed-heading" id="aws-legend-h">Legend</h3>
+            <p class="muted small">
+              Built automatically from the services, containers and connectors this diagram uses. It
+              is drawn below the diagram and is not part of the diagram you edit.
+            </p>
+            <div class="aws-legend-opts">
+              <label class="check"
+                ><input type="checkbox" id="legend-show" checked /> Show on diagram</label
+              >
+              <label class="check"><input type="checkbox" id="legend-compact" /> Compact</label>
+              <label class="check"
+                ><input type="checkbox" id="legend-export" checked /> Include in exports</label
+              >
+            </div>
+            <p class="small muted" id="legend-summary" role="status" aria-live="polite"></p>
+            <div id="legend-list" class="aws-legend-list"></div>
+          </section>
+          <h3 class="aws-ed-heading">Palette</h3>
+          <label class="field">
+            <span class="field-label">Search AWS services</span>
+            <input
+              type="search"
+              id="aws-pal-search"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="EC2, S3, load balancer, queue"
+            />
+          </label>
+          <div id="aws-pal-list" class="aws-pal-list" role="group" aria-label="AWS services"></div>
+        </section>
+
+        <section
           id="pane-scenario"
           class="pane"
           role="tabpanel"
@@ -499,6 +609,26 @@
           </div>
           <p class="small" id="sim-status" role="status" aria-live="polite"></p>
           <div id="sim-lesson" class="sim-lesson" hidden></div>
+
+          <section id="aws-sim" class="aws-sim" aria-label="AWS simulation presets" hidden>
+            <h3>AWS presets (simulated)</h3>
+            <p class="muted small">
+              Simulated examples that fit this AWS diagram, for example an Availability Zone
+              failure. They come from a model with illustrative settings, not from real AWS
+              services.
+            </p>
+            <label class="sim-field"
+              >Preset
+              <select id="aws-sim-preset"></select
+            ></label>
+            <p class="small muted" id="aws-sim-summary"></p>
+            <div class="pane-actions">
+              <button type="button" id="aws-sim-run">Run preset</button>
+              <button type="button" id="aws-sim-exit" hidden>Back to editing</button>
+            </div>
+            <p class="small" id="aws-sim-status" role="status" aria-live="polite"></p>
+            <div id="aws-sim-results" class="sim-lesson" hidden></div>
+          </section>
 
           <details>
             <summary>Traffic</summary>
@@ -1292,6 +1422,13 @@
             </select>
           </label>
         </div>
+        <label
+          class="check"
+          id="export-legend-row"
+          title="Draw the AWS legend below the diagram in PNG, SVG, PDF and video (video only while the legend is shown in the preview)"
+          hidden
+          ><input type="checkbox" id="export-legend" checked /> Include the AWS legend</label
+        >
         <dl class="export-info" id="export-info"></dl>
         <div class="export-run">
           <progress id="progress" max="1" value="0" hidden></progress>
@@ -1316,6 +1453,13 @@
           title="SVG image of the current frame: the whole diagram, with AWS icons embedded"
         >
           SVG
+        </button>
+        <button
+          id="export-pdf"
+          class="export-image"
+          title="PDF of the current frame: one page with the picture of the whole diagram (raster, not vector)"
+        >
+          PDF
         </button>
         <span class="spacer"></span>
         <button id="cancel" hidden>Cancel</button>
@@ -1371,8 +1515,9 @@
     <footer class="foot">
       <span>ArchFlow AI · MIT licence</span>
       <a href="licenses/THIRD_PARTY_NOTICES.txt">Third-party notices</a>
+      <span id="aws-notice" class="aws-notice"></span>
     </footer>
     <script src="{{ENGINE}}"></script>
-    <script src="{{APP}}"></script>
+    <script type="module" src="{{APP}}"></script>
   </body>
 </html>

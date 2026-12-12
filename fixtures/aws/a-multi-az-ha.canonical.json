@@ -1,0 +1,410 @@
+{
+  "schema": "archflow/canonical@1",
+  "schemaMinor": 6,
+  "diagram": {
+    "id": "aws-a-multi-az-ha",
+    "name": "Highly available web application across two Availability Zones",
+    "description": "Elastic Load Balancing spreads requests over EC2 instances in Auto Scaling groups in two Availability Zones. When an instance fails, traffic fails over to the other zone.",
+    "nodes": [
+      {
+        "id": "users",
+        "label": "Users",
+        "kind": "user",
+        "x": 40,
+        "y": 160,
+        "w": 120,
+        "h": 96,
+        "service": "aws.general.users"
+      },
+      {
+        "id": "elb",
+        "label": "Elastic Load Balancing",
+        "kind": "balancer",
+        "x": 648,
+        "y": 160,
+        "w": 120,
+        "h": 96,
+        "groupId": "vpc",
+        "service": "aws.elb"
+      },
+      {
+        "id": "ec2-a1",
+        "label": "EC2 instance",
+        "kind": "service",
+        "x": 360,
+        "y": 368,
+        "w": 120,
+        "h": 96,
+        "groupId": "asg-a",
+        "service": "aws.ec2"
+      },
+      {
+        "id": "ec2-a2",
+        "label": "EC2 instance",
+        "kind": "service",
+        "x": 520,
+        "y": 368,
+        "w": 120,
+        "h": 96,
+        "groupId": "asg-a",
+        "service": "aws.ec2"
+      },
+      {
+        "id": "ec2-b1",
+        "label": "EC2 instance",
+        "kind": "service",
+        "x": 776,
+        "y": 368,
+        "w": 120,
+        "h": 96,
+        "groupId": "asg-b",
+        "service": "aws.ec2"
+      },
+      {
+        "id": "ec2-b2",
+        "label": "EC2 instance",
+        "kind": "service",
+        "x": 936,
+        "y": 368,
+        "w": 120,
+        "h": 96,
+        "groupId": "asg-b",
+        "service": "aws.ec2"
+      }
+    ],
+    "edges": [
+      {
+        "id": "e-users-elb",
+        "from": "users",
+        "to": "elb",
+        "label": "HTTPS",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "step": 1
+      },
+      {
+        "id": "e-elb-a1",
+        "from": "elb",
+        "to": "ec2-a1",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "step": 2,
+        "waypoints": [
+          {
+            "x": 672,
+            "y": 312
+          },
+          {
+            "x": 420,
+            "y": 312
+          }
+        ]
+      },
+      {
+        "id": "e-elb-a2",
+        "from": "elb",
+        "to": "ec2-a2",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "waypoints": [
+          {
+            "x": 696,
+            "y": 303
+          },
+          {
+            "x": 580,
+            "y": 303
+          }
+        ]
+      },
+      {
+        "id": "e-elb-b1",
+        "from": "elb",
+        "to": "ec2-b1",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "waypoints": [
+          {
+            "x": 720,
+            "y": 312
+          },
+          {
+            "x": 836,
+            "y": 312
+          }
+        ]
+      },
+      {
+        "id": "e-elb-b2",
+        "from": "elb",
+        "to": "ec2-b2",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "interaction": "sync_request",
+        "waypoints": [
+          {
+            "x": 744,
+            "y": 303
+          },
+          {
+            "x": 996,
+            "y": 303
+          }
+        ]
+      }
+    ],
+    "groups": [
+      {
+        "id": "cloud",
+        "label": "AWS Cloud",
+        "kind": "aws.cloud",
+        "frame": {
+          "x": 240,
+          "y": 40,
+          "w": 936,
+          "h": 544
+        }
+      },
+      {
+        "id": "region",
+        "label": "Region us-east-1",
+        "parentId": "cloud",
+        "kind": "aws.region",
+        "frame": {
+          "x": 264,
+          "y": 80,
+          "w": 888,
+          "h": 480
+        }
+      },
+      {
+        "id": "vpc",
+        "label": "VPC",
+        "parentId": "region",
+        "kind": "aws.vpc",
+        "frame": {
+          "x": 288,
+          "y": 120,
+          "w": 840,
+          "h": 416
+        }
+      },
+      {
+        "id": "az-a",
+        "label": "Availability Zone us-east-1a",
+        "parentId": "vpc",
+        "kind": "aws.availability-zone",
+        "frame": {
+          "x": 312,
+          "y": 288,
+          "w": 376,
+          "h": 224
+        }
+      },
+      {
+        "id": "az-b",
+        "label": "Availability Zone us-east-1b",
+        "parentId": "vpc",
+        "kind": "aws.availability-zone",
+        "frame": {
+          "x": 728,
+          "y": 288,
+          "w": 376,
+          "h": 224
+        }
+      },
+      {
+        "id": "asg-a",
+        "label": "Auto Scaling group",
+        "parentId": "az-a",
+        "kind": "aws.auto-scaling-group",
+        "frame": {
+          "x": 336,
+          "y": 328,
+          "w": 328,
+          "h": 160
+        }
+      },
+      {
+        "id": "asg-b",
+        "label": "Auto Scaling group",
+        "parentId": "az-b",
+        "kind": "aws.auto-scaling-group",
+        "frame": {
+          "x": 752,
+          "y": 328,
+          "w": 328,
+          "h": 160
+        }
+      }
+    ]
+  },
+  "scenario": {
+    "id": "aws-a-multi-az-ha-scenario",
+    "name": "Highly available web application across two Availability Zones",
+    "diagramId": "aws-a-multi-az-ha",
+    "durationMs": 9000,
+    "flows": [
+      {
+        "id": "request",
+        "label": "Request served in us-east-1a"
+      },
+      {
+        "id": "failover",
+        "label": "Instance failure and failover to us-east-1b"
+      }
+    ],
+    "events": [
+      {
+        "type": "packet",
+        "id": "a.req1",
+        "t": 0,
+        "durationMs": 500,
+        "flowId": "request",
+        "from": "users",
+        "to": "elb",
+        "edgeId": "e-users-elb",
+        "variant": "request",
+        "label": "GET /"
+      },
+      {
+        "type": "packet",
+        "id": "a.req2",
+        "t": 600,
+        "durationMs": 500,
+        "flowId": "request",
+        "from": "elb",
+        "to": "ec2-a1",
+        "edgeId": "e-elb-a1",
+        "variant": "request"
+      },
+      {
+        "type": "packet",
+        "id": "a.res2",
+        "t": 1200,
+        "durationMs": 500,
+        "flowId": "request",
+        "from": "ec2-a1",
+        "to": "elb",
+        "edgeId": "e-elb-a1",
+        "variant": "response",
+        "respondsTo": "a.req2",
+        "label": "200 OK"
+      },
+      {
+        "type": "packet",
+        "id": "a.res1",
+        "t": 1800,
+        "durationMs": 500,
+        "flowId": "request",
+        "from": "elb",
+        "to": "users",
+        "edgeId": "e-users-elb",
+        "variant": "response",
+        "respondsTo": "a.req1",
+        "label": "200 OK"
+      },
+      {
+        "type": "packet",
+        "id": "a.f.req1",
+        "t": 2800,
+        "durationMs": 500,
+        "flowId": "failover",
+        "from": "users",
+        "to": "elb",
+        "edgeId": "e-users-elb",
+        "variant": "request",
+        "label": "GET /"
+      },
+      {
+        "type": "packet",
+        "id": "a.f.err",
+        "t": 3400,
+        "durationMs": 500,
+        "flowId": "failover",
+        "from": "elb",
+        "to": "ec2-a1",
+        "edgeId": "e-elb-a1",
+        "variant": "error",
+        "label": "Instance unhealthy"
+      },
+      {
+        "type": "node_state",
+        "id": "a.f.down",
+        "t": 3900,
+        "durationMs": 3000,
+        "flowId": "failover",
+        "nodeId": "ec2-a1",
+        "state": "down",
+        "label": "Instance failed"
+      },
+      {
+        "type": "packet",
+        "id": "a.f.req2",
+        "t": 4000,
+        "durationMs": 500,
+        "flowId": "failover",
+        "from": "elb",
+        "to": "ec2-b1",
+        "edgeId": "e-elb-b1",
+        "variant": "request",
+        "fallbackOf": "a.f.err",
+        "label": "Failover"
+      },
+      {
+        "type": "packet",
+        "id": "a.f.res2",
+        "t": 4600,
+        "durationMs": 500,
+        "flowId": "failover",
+        "from": "ec2-b1",
+        "to": "elb",
+        "edgeId": "e-elb-b1",
+        "variant": "response",
+        "respondsTo": "a.f.req2",
+        "label": "200 OK"
+      },
+      {
+        "type": "packet",
+        "id": "a.f.res1",
+        "t": 5200,
+        "durationMs": 500,
+        "flowId": "failover",
+        "from": "elb",
+        "to": "users",
+        "edgeId": "e-users-elb",
+        "variant": "response",
+        "respondsTo": "a.f.req1",
+        "label": "200 OK"
+      },
+      {
+        "type": "node_state",
+        "id": "a.f.up",
+        "t": 6900,
+        "durationMs": 1000,
+        "flowId": "failover",
+        "nodeId": "ec2-a1",
+        "state": "ok",
+        "label": "Replaced by Auto Scaling",
+        "recovers": "a.f.down"
+      }
+    ]
+  },
+  "presentation": {
+    "theme": "light"
+  }
+}

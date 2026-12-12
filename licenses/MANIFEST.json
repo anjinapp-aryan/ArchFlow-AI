@@ -71,6 +71,18 @@
     "sha256": "43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1",
     "covers": "draw.io (jgraph/drawio 44dc33fb1ec64c9675b4346e667191a4e0de24de) - shape-library style names (icon-to-kind table) and the ported connection-point algorithm (drawio-anchors.ts); see THIRD_PARTY_NOTICES.md"
   },
+  "diagram-as-code-Apache-2.0.txt": {
+    "sha256": "09e8a9bcec8067104652c168685ab0931e7868f9c8284b66f5ae6edae5f1130b",
+    "covers": "awslabs/diagram-as-code 8df0cb8d - CloudFormation resource type to service table (aws-architecture catalog); see THIRD_PARTY_NOTICES.md"
+  },
+  "diagram-as-code-NOTICE.txt": {
+    "sha256": "d4290ed64c2edd0fce1d84e3f9dfb2881240fe534def76b8cd29ed6af683e287",
+    "covers": "NOTICE file of awslabs/diagram-as-code 8df0cb8d"
+  },
+  "diagramon-MIT.txt": {
+    "sha256": "688c906050171c288085e75ba57eafbe874b1d01b372ad03913a439808f8e4bc",
+    "covers": "dataengileb/diagramon 456599a0 - AWS service catalogue structure (aws-architecture catalog); see THIRD_PARTY_NOTICES.md"
+  },
   "nanosvg-Zlib.txt": {
     "sha256": "1286c303df2673ad51b1ec7faa3ffaedcb0d874c81be309c416e30a3325b9eba",
     "covers": "nanosvg.h (header-only, compiled into ad_engine); also credits AGG 2.4 and canvg-derived code"

@@ -130,6 +130,33 @@ const NAME_ROLES: readonly { re: RegExp; role: ComponentRole }[] = [
   { re: /\b(browser|mobile|web ?client|user|client)\b/i, role: "client" },
 ];
 
+/** AWS service ids (canonical minor 6) -> role, for nodes whose provenance type says nothing. */
+const SERVICE_ROLES: readonly { re: RegExp; role: ComponentRole }[] = [
+  { re: /^aws\.(api-gateway|appsync)(\.|$)/, role: "gateway" },
+  { re: /^aws\.elb(\.|$)/, role: "load_balancer" },
+  { re: /^aws\.(elasticache|memorydb)(\.|$)/, role: "cache" },
+  { re: /^aws\.(sqs|sns|eventbridge|kinesis|mq|msk|data-firehose)(\.|$)/, role: "queue" },
+  {
+    re: /^aws\.(rds|aurora|dynamodb|redshift|documentdb|neptune|keyspaces|timestream|opensearch)(\.|$)/,
+    role: "data_store",
+  },
+  { re: /^aws\.(s3|s3-glacier|efs|ebs|fsx|backup|ecr)(\.|$)/, role: "storage" },
+  {
+    re: /^aws\.(vpc|cloudfront|route53|transit-gateway|direct-connect|privatelink|site-to-site-vpn|client-vpn|global-accelerator)(\.|$)/,
+    role: "network",
+  },
+  {
+    re: /^aws\.(iam|kms|waf|shield|secrets-manager|certificate-manager|cognito)(\.|$)/,
+    role: "security",
+  },
+  { re: /^aws\.general\.(users?|client|mobile-client)$/, role: "client" },
+  { re: /^aws\.general\.(internet|on-premises)$/, role: "external" },
+  {
+    re: /^aws\.(ec2|ec2-auto-scaling|lambda|ecs|fargate|eks|elastic-beanstalk|step-functions)(\.|$)/,
+    role: "compute",
+  },
+];
+
 export function classifyRole(n: CanonicalNode): {
   role: ComponentRole;
   basis: ComponentInfo["roleBasis"];
@@ -152,6 +179,8 @@ export function classifyRole(n: CanonicalNode): {
       return { role: hit.role, basis: "type" };
     }
   }
+  const bySvc = n.service ? SERVICE_ROLES.find((t) => t.re.test(n.service!)) : undefined;
+  if (bySvc) return { role: bySvc.role, basis: "type" };
   const image = `${attr(n, "image") ?? ""} ${attr(n, "engine") ?? ""}`.trim();
   if (image) {
     const img = IMAGE_ROLES.find((t) => t.re.test(image));
@@ -240,6 +269,17 @@ const FORMAT_BOUNDARY: Record<string, BoundaryInfo["kind"]> = {
   compose: "network",
 };
 
+/** Typed AWS containers (canonical minor 6) decide the boundary kind; labels are not guessed. */
+const TYPED_BOUNDARY: Readonly<Record<string, BoundaryInfo["kind"]>> = {
+  "aws.account": "account",
+  "aws.vpc": "network",
+  "aws.subnet.public": "subnet",
+  "aws.subnet.private": "subnet",
+  "aws.subnet.isolated": "subnet",
+  "aws.security-group": "network",
+  "aws.network-acl": "network",
+};
+
 const PRIVATE_LABEL = /\b(private|internal|isolated|restricted|dmz)\b/i;
 const SECURITY_TYPES =
   /^(NetworkPolicy|aws_security_group|aws_network_acl|azurerm_network_security_group|google_compute_firewall)$/;
@@ -269,8 +309,16 @@ function boundaries(
     const ids = [...new Set(members.get(g.id)!)].sort(cmp);
     const evidence: Evidence[] = [];
     let kind: BoundaryInfo["kind"] = "other";
+    const typed = g.kind ? TYPED_BOUNDARY[g.kind] : undefined;
     const byLabel = BOUNDARY_KINDS.find((b) => b.re.test(g.label));
-    if (byLabel) {
+    if (typed) {
+      kind = typed;
+      evidence.push({
+        text: `group "${g.label}" is typed ${g.kind}`,
+        nodeIds: ids,
+        inferred: false,
+      });
+    } else if (byLabel) {
       kind = byLabel.kind;
       evidence.push({
         text: `group "${g.label}" is labelled as a ${kind}`,
@@ -290,7 +338,14 @@ function boundaries(
       }
     }
     let security = false;
-    if ((kind === "subnet" || kind === "network") && PRIVATE_LABEL.test(g.label)) {
+    if (g.kind === "aws.subnet.private" || g.kind === "aws.subnet.isolated") {
+      security = true;
+      evidence.push({
+        text: `"${g.label}" is a ${g.kind.slice("aws.subnet.".length)} subnet`,
+        nodeIds: ids,
+        inferred: false,
+      });
+    } else if (!typed && (kind === "subnet" || kind === "network") && PRIVATE_LABEL.test(g.label)) {
       security = true;
       evidence.push({
         text: `"${g.label}" is stated to be private/internal`,

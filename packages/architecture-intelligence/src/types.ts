@@ -140,6 +140,13 @@ export interface ArchitectureInsight {
 // --- validation -----------------------------------------------------------------------------
 
 export type Severity = "error" | "warning" | "info";
+/**
+ * What kind of statement a finding is: a validated structural `fact` about the diagram, a
+ * deterministic architecture `check`, an `advisory` (Well-Architected-inspired) recommendation, or
+ * `unknown` deployment configuration the diagram cannot show. Findings are design-review aids,
+ * never a security audit.
+ */
+export type FindingNature = "fact" | "check" | "advisory" | "unknown";
 export type FindingCategory =
   | "reference"
   | "structure"
@@ -162,6 +169,8 @@ export interface Finding {
   explanation: string;
   remediation: string;
   confidence: Confidence;
+  /** Always set by `validateArchitecture` (rules without one report `check`). */
+  nature?: FindingNature;
 }
 
 export interface RuleContext {
@@ -174,6 +183,8 @@ export interface ValidationRule {
   category: FindingCategory;
   severity: Severity;
   title: string;
+  /** Default nature of this rule's findings (default `check`). */
+  nature?: FindingNature;
   /** What the rule checks and what it deliberately does not (false-positive safeguards). */
   description: string;
   run(ctx: RuleContext): Omit<Finding, "id" | "ruleId" | "category">[];

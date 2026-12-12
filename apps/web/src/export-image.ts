@@ -12,7 +12,7 @@ import {
   type EndingSummary,
   type LabelBoost,
 } from "@archflow/renderer-adapter";
-import type { AwsIconAsset } from "@archflow/aws-architecture";
+import { legendMetrics, type AwsIconAsset, type AwsLegendEntry } from "@archflow/aws-architecture";
 import {
   AWS_FONT,
   AWS_PALETTES,
@@ -21,6 +21,8 @@ import {
   awsUnderlay,
   containerSurface,
   fitIcon,
+  legendIcon,
+  legendLayoutFor,
   nodeStateAt,
   paintAwsOverlay,
   surfaceColor,
@@ -29,7 +31,11 @@ import {
   type AwsMode,
   type AwsScene,
   type AwsStyleChoice,
+  type LegendView,
 } from "./aws-render.ts";
+import type { LegendLayout } from "@archflow/aws-architecture";
+import type { Rect } from "@archflow/canonical-model";
+import { browserDeflate, buildPdf, pdfPageSize, rgbaToRgb, type Deflate } from "./export-pdf.ts";
 import {
   decodeDisplayList,
   nodeBodies,
@@ -39,6 +45,7 @@ import {
   type ItemTransform,
   type PathCmd,
 } from "./display-items.ts";
+import { AWS_NOTICE_TEXT } from "./aws-attribution.ts";
 import { contentBounds, heldNotes, labelScaler } from "./framing.ts";
 
 /**
@@ -68,6 +75,8 @@ export interface ImageExportRequest {
   labels?: readonly LabelBoost[];
   aws?: AwsScene;
   awsStyle?: AwsStyleChoice;
+  /** Include the AWS legend below the diagram (undefined = no legend). */
+  legend?: LegendView;
 }
 
 /** Margin (diagram units) around the content of an exported image. */
@@ -95,12 +104,18 @@ export function imageGeometry(
   };
 }
 
-/** PNG of the frame at `req.at`, the whole diagram at `req.scale` pixels per unit. */
-export async function exportPng(req: ImageExportRequest): Promise<Blob> {
+/** The frame at `req.at` rendered on an offscreen canvas (shared by PNG and PDF). */
+async function renderStill(
+  req: ImageExportRequest,
+  maxPixels?: number,
+): Promise<{ canvas: OffscreenCanvas; ctx: OffscreenCanvasRenderingContext2D; scale: number }> {
   const info = req.engine.loaded;
   if (!info) throw new Error("Nothing to export: no animation is loaded.");
   await req.aws?.ready;
-  const g = imageGeometry(contentBounds(info.bounds, req.aws), req.scale ?? 2);
+  const content = contentBounds(info.bounds, req.aws, req.legend);
+  let g = imageGeometry(content, req.scale ?? 2);
+  if (maxPixels !== undefined && g.width * g.height > maxPixels)
+    g = imageGeometry(content, g.scale * Math.sqrt(maxPixels / (g.width * g.height)));
   const canvas = new OffscreenCanvas(g.width, g.height);
   const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) throw new Error("Canvas 2D is not available for export.");
@@ -125,8 +140,51 @@ export async function exportPng(req: ImageExportRequest): Promise<Blob> {
     req.text,
   );
   const surface = { width: g.width, height: g.height, bounds: g.bounds };
-  if (req.aws) paintAwsOverlay(ctx, surface, req.aws, list, req.at, mode, background);
+  if (req.aws)
+    paintAwsOverlay(
+      ctx,
+      surface,
+      req.aws,
+      list,
+      req.at,
+      mode,
+      background,
+      legendLayoutFor(req.aws, info.bounds, req.legend),
+    );
+  return { canvas, ctx, scale: g.scale };
+}
+
+/** PNG of the frame at `req.at`, the whole diagram at `req.scale` pixels per unit. */
+export async function exportPng(req: ImageExportRequest): Promise<Blob> {
+  const { canvas } = await renderStill(req);
   return canvas.convertToBlob({ type: "image/png" });
+}
+
+/** Largest raster of a PDF export (pixels): 12 megapixels is 36 MB of RGB before compression. */
+export const PDF_MAX_PIXELS = 12_000_000;
+
+/**
+ * PDF of the frame at `req.at`: one page, sized like the diagram (and legend) in points, showing
+ * the same raster as the PNG export (at most `PDF_MAX_PIXELS`). It is a raster PDF, not vector.
+ */
+export async function exportPdf(
+  req: ImageExportRequest,
+  options: { title?: string; deflate?: Deflate } = {},
+): Promise<Blob> {
+  const { canvas, ctx, scale } = await renderStill(req, PDF_MAX_PIXELS);
+  const px = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const page = pdfPageSize(canvas.width, canvas.height, scale);
+  const bytes = await buildPdf(
+    { width: canvas.width, height: canvas.height, rgb: rgbaToRgb(px.data) },
+    {
+      pageWidth: page.width,
+      pageHeight: page.height,
+      deflate: options.deflate ?? browserDeflate,
+      ...(options.title !== undefined ? { title: options.title } : {}),
+      ...(req.aws ? { subject: AWS_NOTICE_TEXT } : {}),
+    },
+  );
+  return new Blob([bytes as BlobPart], { type: "application/pdf" });
 }
 
 /** SVG of the frame at `req.at` (whole diagram). */
@@ -134,7 +192,8 @@ export async function exportSvg(req: ImageExportRequest): Promise<Blob> {
   const info = req.engine.loaded;
   if (!info) throw new Error("Nothing to export: no animation is loaded.");
   await req.aws?.ready;
-  const g = imageGeometry(contentBounds(info.bounds, req.aws), req.scale ?? 1);
+  const g = imageGeometry(contentBounds(info.bounds, req.aws, req.legend), req.scale ?? 1);
+  const legend = legendLayoutFor(req.aws, info.bounds, req.legend);
   const svg = renderSvg(req.engine.frame(req.at), {
     bounds: g.bounds,
     width: g.width,
@@ -146,6 +205,7 @@ export async function exportSvg(req: ImageExportRequest): Promise<Blob> {
     heldNotes: heldNotes(req.summary, req.at),
     ...(req.aws ? { aws: req.aws } : {}),
     ...(req.awsStyle ? { awsStyle: req.awsStyle } : {}),
+    ...(legend ? { legend } : {}),
   });
   return new Blob([svg], { type: "image/svg+xml" });
 }
@@ -164,6 +224,8 @@ export interface SvgOptions {
   heldNotes?: readonly { x: number; y: number }[];
   aws?: Pick<AwsScene, "doc" | "layout">;
   awsStyle?: AwsStyleChoice;
+  /** Legend placed outside the diagram (see `legendLayoutFor`). */
+  legend?: LegendLayout;
 }
 
 const FONT_STACK =
@@ -306,7 +368,12 @@ export function displayListSvg(
     let body = "";
     switch (it.tag) {
       case 1:
-        body = paintShape(roundedRectD(it.x, it.y, it.w, it.h, it.r), it, it.fill, opts.deviceScale);
+        body = paintShape(
+          roundedRectD(it.x, it.y, it.w, it.h, it.r),
+          it,
+          it.fill,
+          opts.deviceScale,
+        );
         break;
       case 2:
         if (
@@ -328,7 +395,12 @@ export function displayListSvg(
         body = paintShape(pathD(it.path), it, it.fill, opts.deviceScale);
         break;
       case 4:
-        body = paintShape(arcD(it.cx, it.cy, Math.abs(it.r), it.start, it.sweep), it, -1, opts.deviceScale);
+        body = paintShape(
+          arcD(it.cx, it.cy, Math.abs(it.r), it.start, it.sweep),
+          it,
+          -1,
+          opts.deviceScale,
+        );
         break;
       case 5: {
         if (!it.text || it.size <= 0) continue;
@@ -363,7 +435,10 @@ export function displayListSvg(
   return out;
 }
 
-const imageEl = (asset: AwsIconAsset, box: { x: number; y: number; w: number; h: number }): string => {
+const imageEl = (
+  asset: AwsIconAsset,
+  box: { x: number; y: number; w: number; h: number },
+): string => {
   const r = fitIcon(box, svgAspect(asset.svg));
   return `<image x="${n(r.x)}" y="${n(r.y)}" width="${n(r.w)}" height="${n(r.h)}" preserveAspectRatio="xMidYMid meet" href="data:image/svg+xml;base64,${base64Utf8(asset.svg)}"/>`;
 };
@@ -392,14 +467,20 @@ export function containersSvg(layout: AwsLayout, mode: AwsMode): string {
   return out;
 }
 
+/** A colour that is safe to write into an attribute: exactly #rrggbb, otherwise the fallback. */
+export function safeHexColor(value: string, fallback: string): string {
+  return /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback;
+}
+
 /** AWS service tiles and step badges as SVG (over the engine frame). */
 export function tilesSvg(
   scene: Pick<AwsScene, "doc" | "layout">,
   list: DisplayList,
   at: number,
   mode: AwsMode,
-  background: string,
+  backgroundColor: string,
 ): string {
+  const background = safeHexColor(backgroundColor, mode === "dark" ? "#16191F" : "#FFFFFF");
   const { layout } = scene;
   const pal = AWS_PALETTES[mode];
   const bodies = nodeBodies(
@@ -417,7 +498,8 @@ export function tilesSvg(
   for (const t of layout.tiles) {
     const body = bodies.get(t.id);
     const surface = surfaceColor(layout, t, mode, background);
-    const tinted = body !== undefined && body.fill >= 0 && rgbHex(body.fill) !== surface.toLowerCase();
+    const tinted =
+      body !== undefined && body.fill >= 0 && rgbHex(body.fill) !== surface.toLowerCase();
     const under = tinted ? rgbHex(body.fill) : surface;
     const tr = transformAttr(body?.transform ?? null);
     const alpha = Math.min(1, Math.max(0, body?.opacity ?? 1));
@@ -452,6 +534,61 @@ export function tilesSvg(
   return out;
 }
 
+const SVG_TONES: Readonly<Record<string, string>> = { monitoring: "#2dd4bf", response: "#94a3b8" };
+
+function legendSample(e: AwsLegendEntry, s: Rect, mode: AwsMode, background: string): string {
+  const pal = AWS_PALETTES[mode];
+  const cy = s.y + s.h / 2;
+  if (e.kind === "service") {
+    const icon = legendIcon(e, mode);
+    return icon ? imageEl(icon, s) : "";
+  }
+  if (e.kind === "connection") {
+    if (e.connection === "step")
+      return (
+        `<circle cx="${n(s.x + s.w / 2)}" cy="${n(cy)}" r="${n(Math.min(10, s.h / 2))}" fill="${pal.badgeFill}" stroke="${background}" stroke-width="1.5"/>` +
+        `<text x="${n(s.x + s.w / 2)}" y="${n(cy + 0.5)}" text-anchor="middle" dominant-baseline="central" font-family="${xml(AWS_FONT)}" font-size="${n(Math.min(10, s.h / 2) * 1.1)}" font-weight="bold" fill="${pal.badgeText}">1</text>`
+      );
+    const color = SVG_TONES[e.connection ?? ""] ?? pal.text;
+    const x1 = s.x + s.w - 7;
+    const open = e.connection === "monitoring" || e.connection === "response";
+    let out = `<line x1="${n(s.x + 1)}" y1="${n(cy)}" x2="${n(x1)}" y2="${n(cy)}" stroke="${color}" stroke-width="${e.connection === "monitoring" ? 1.5 : 2}"${dashArray(e.line ?? "solid")}/>`;
+    if (e.arrow === true)
+      out += `<path d="M${n(x1 + 7)} ${n(cy)}L${n(x1)} ${n(cy - 4)}L${n(x1)} ${n(cy + 4)}Z" fill="${open ? "none" : color}" stroke="${color}" stroke-width="1.5" stroke-linejoin="round"/>`;
+    if (e.connection === "traffic")
+      out += `<circle cx="${n(s.x + s.w * 0.4)}" cy="${n(cy)}" r="3.5" fill="${pal.badgeFill}"/>`;
+    return out;
+  }
+  if (!e.swatch) return "";
+  const dark = mode === "dark";
+  const fill = dark ? e.swatch.fillDark : e.swatch.fill;
+  const stroke = dark ? e.swatch.strokeDark : e.swatch.stroke;
+  const icon = legendIcon(e, mode);
+  return (
+    `<rect x="${n(s.x)}" y="${n(s.y)}" width="${n(s.w)}" height="${n(s.h)}" fill="${fill ?? "none"}" stroke="${stroke}" stroke-width="1.25"${dashArray(e.swatch.line)}/>` +
+    (icon ? imageEl(icon, { x: s.x + 2, y: s.y + 2, w: s.h - 4, h: s.h - 4 }) : "")
+  );
+}
+
+/** The AWS legend as SVG elements: panel, title, headings and one group per entry. */
+export function legendSvg(legend: LegendLayout, mode: AwsMode, backgroundColor: string): string {
+  const background = safeHexColor(backgroundColor, mode === "dark" ? "#16191F" : "#FFFFFF");
+  const pal = AWS_PALETTES[mode];
+  const m = legendMetrics(legend.compact);
+  const { rect } = legend;
+  const font = `font-family="${xml(AWS_FONT)}"`;
+  let out = `<rect x="${n(rect.x)}" y="${n(rect.y)}" width="${n(rect.w)}" height="${n(rect.h)}" fill="${background}" stroke="${pal.muted}" stroke-width="1"/>`;
+  out += `<text x="${n(legend.title.box.x)}" y="${n(legend.title.box.y + legend.title.box.h / 2)}" dominant-baseline="central" ${font} font-size="${m.titlePx}" font-weight="bold" fill="${pal.text}">${xml(legend.title.text)}</text>`;
+  for (const h of legend.headings)
+    out += `<text x="${n(h.box.x)}" y="${n(h.box.y + h.box.h * (h.level === 1 ? 0.62 : 0.55))}" dominant-baseline="central" ${font} font-size="${h.level === 1 ? m.h1Px : m.h2Px}" font-weight="${h.level === 1 ? "bold" : "600"}" fill="${h.level === 1 ? pal.text : pal.muted}">${xml(h.text)}</text>`;
+  for (const it of legend.items) {
+    const e = it.entry;
+    out += `<g data-legend="${xml(e.id)}">${legendSample(e, it.sample, mode, background)}`;
+    out += `<text x="${n(it.labelBox.x)}" y="${n(it.labelBox.y + it.labelBox.h / 2)}" dominant-baseline="central" ${font} font-size="${m.labelPx}" fill="${pal.text}" xml:space="preserve">${xml(it.text)}</text></g>`;
+  }
+  return out;
+}
+
 /** A complete standalone SVG document of one frame. */
 export function renderSvg(list: DisplayList, o: SvgOptions): string {
   const [bx, by, bw, bh] = o.bounds;
@@ -470,14 +607,17 @@ export function renderSvg(list: DisplayList, o: SvgOptions): string {
   );
   const containers = o.aws ? containersSvg(o.aws.layout, mode) : "";
   const tiles = o.aws ? tilesSvg(o.aws, list, o.at, mode, o.background) : "";
+  const legend = o.aws && o.legend ? legendSvg(o.legend, mode, o.background) : "";
   return (
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<svg xmlns="http://www.w3.org/2000/svg" width="${o.width}" height="${o.height}" viewBox="${n(bx)} ${n(by)} ${n(bw)} ${n(bh)}">` +
+    (o.aws ? `<metadata data-aws-notice="true">${xml(AWS_NOTICE_TEXT)}</metadata>` : "") +
     (defs.length ? `<defs>${defs.join("")}</defs>` : "") +
     `<rect x="${n(bx)}" y="${n(by)}" width="${n(bw)}" height="${n(bh)}" fill="${xml(o.background)}"/>` +
     (containers ? `<g id="aws-containers">${containers}</g>` : "") +
     `<g id="engine">${engine}</g>` +
     (tiles ? `<g id="aws-services">${tiles}</g>` : "") +
+    (legend ? `<g id="aws-legend">${legend}</g>` : "") +
     `</svg>\n`
   );
 }

@@ -9,6 +9,12 @@ import pumlComponent from "../../../fixtures/diagrams/16-plantuml-component.puml
 import pumlSequence from "../../../fixtures/diagrams/17-plantuml-sequence.puml";
 import awsAlb from "../../../fixtures/regression/aws-alb.txt";
 import canonical from "../../../fixtures/scenarios/order-flow.canonical.json";
+import {
+  AWS_FIXTURE_IDS,
+  AWS_FIXTURE_TITLES,
+  buildAwsFixture,
+  withAwsStory,
+} from "@archflow/aws-architecture";
 import type { SourceKind, UserScenarioOptions } from "./pipeline.ts";
 
 export interface Sample {
@@ -400,6 +406,19 @@ components:
           type: number
 `;
 
+/** The golden AWS fixtures A-E as examples, in the light look of the AWS reference diagrams. */
+const AWS_SAMPLES: Sample[] = AWS_FIXTURE_IDS.map((id) => ({
+  id: `aws-${id.toLowerCase()}`,
+  title: `AWS ${id} — ${AWS_FIXTURE_TITLES[id]}`,
+  kind: "json" as const,
+  text: JSON.stringify(
+    { ...withAwsStory(buildAwsFixture(id)), presentation: { theme: "light" as const } },
+    null,
+    2,
+  ),
+  blurb: "Typed AWS containers and official service icons, with numbered request steps.",
+}));
+
 export const SAMPLES: Sample[] = [
   {
     id: "bench-text",
@@ -512,4 +531,5 @@ export const SAMPLES: Sample[] = [
     fileName: "orders-api.yaml",
     blurb: "Clients, API operations grouped by tag, and the security they require.",
   },
+  ...AWS_SAMPLES,
 ];

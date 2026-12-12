@@ -1,7 +1,7 @@
 import type { CanonicalDocument, CanonicalGroup, GroupKind } from "@archflow/canonical-model";
 import { getService } from "./catalog.ts";
 import { AWS_GROUP_PARENTS } from "./groups.ts";
-import { iconAsset } from "./icons.ts";
+import { hasIconKey } from "./icon-keys.ts";
 import { createAwsHierarchy, isSubnetKind, isTypedKind, SUBNET_KINDS } from "./hierarchy.ts";
 import type { AwsServiceEntry, AwsValidationResult } from "./types.ts";
 import type { AWS_ERROR_CODES, AWS_WARNING_CODES } from "./contract.ts";
@@ -18,8 +18,7 @@ export interface AwsValidationOptions {
 
 /**
  * Containers that describe membership (who may talk to whom), not placement. A service inside a
- * security group or network ACL is placed by the nearest container above them, unless its
- * catalogue entry lists the security group / ACL kind explicitly.
+ * security group or network ACL is placed by the nearest container above them.
  */
 const MEMBERSHIP_KINDS: readonly GroupKind[] = ["aws.security-group", "aws.network-acl"];
 
@@ -66,7 +65,7 @@ function check(
   out: AwsValidationResult,
 ): void {
   const lookup = options.lookupService ?? getService;
-  const hasIcon = options.hasIcon ?? ((key: string) => iconAsset(key) !== undefined);
+  const hasIcon = options.hasIcon ?? hasIconKey;
   const error = (code: ErrorCode, path: string, message: string): void =>
     void out.errors.push({ code, path, message });
   const warn = (code: WarningCode, path: string, message: string): void =>
@@ -92,7 +91,10 @@ function check(
     const parentKind = parent?.kind ?? null;
     const allowed = AWS_GROUP_PARENTS[g.kind];
     if (allowed.includes(parentKind)) return;
-    const above = h.parentOf(g.id) !== undefined ? kindsOf(h.typedChain(h.parentOf(g.id))) : new Set<GroupKind>();
+    const above =
+      h.parentOf(g.id) !== undefined
+        ? kindsOf(h.typedChain(h.parentOf(g.id)))
+        : new Set<GroupKind>();
     const path = `/diagram/groups/${i}/parentId`;
     const where = parent ? `inside ${parent.kind} "${parent.id}"` : "at the top level";
     if (isSubnetKind(g.kind) && !above.has("aws.vpc"))
@@ -142,9 +144,7 @@ function check(
       );
     else placementIssue = false;
     if (placementIssue || entry.parents.length === 0) return;
-    const container = chain.find(
-      (g) => entry.parents.includes(g.kind!) || !MEMBERSHIP_KINDS.includes(g.kind!),
-    );
+    const container = chain.find((g) => !MEMBERSHIP_KINDS.includes(g.kind!)) ?? chain[0];
     if (container === undefined || !entry.parents.includes(container.kind!))
       warn(
         "aws.service_bad_parent",
@@ -177,4 +177,3 @@ function check(
       );
   });
 }
-

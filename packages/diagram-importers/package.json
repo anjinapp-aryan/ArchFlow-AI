@@ -5,7 +5,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./aws": "./src/aws/index.ts"
   },
   "dependencies": {
     "@archflow/aws-architecture": "0.1.0",

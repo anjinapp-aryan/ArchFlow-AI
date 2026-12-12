@@ -1,5 +1,6 @@
 export * from "./types.ts";
 export { understandArchitecture } from "./understand.ts";
+export { AWS_RULES, isAwsDocument } from "./rules/aws.ts";
 export {
   VALIDATION_DISCLAIMER,
   VALIDATION_RULES,

@@ -208,7 +208,11 @@ export function buildArchitecture(spec: ArchitectureSpec, issues: Issues): Impor
     }
     const id = groupIds.assign(`g_${g.key}`);
     groupKey.set(g.key, id);
-    groups.push({ id, label: fitLabel(g.label, issues, g.key), ...(g.kind ? { kind: g.kind } : {}) });
+    groups.push({
+      id,
+      label: fitLabel(g.label, issues, g.key),
+      ...(g.kind ? { kind: g.kind } : {}),
+    });
   }
   for (const g of spec.groups ?? []) {
     const id = groupKey.get(g.key);

@@ -8,3 +8,6 @@ export * from "./validate.ts";
 export * from "./layout.ts";
 export * from "./hierarchy.ts";
 export * from "./fixtures.ts";
+export * from "./simulation.ts";
+export * from "./story.ts";
+export * from "./legend.ts";
