@@ -46,6 +46,7 @@ import { History } from "./assistant-state.ts";
 import { AWS_NOTICE_TEXT } from "./aws-attribution.ts";
 import { createAwsEditor, type AwsEditorHost } from "./aws-editor.ts";
 import { AwsSimUi } from "./aws-sim-ui.ts";
+import { WorkspaceUi, type WorkspaceHost } from "./workspace-ui.ts";
 
 const $ = <T extends HTMLElement>(id: string): T => {
   const el = document.getElementById(id);
@@ -181,6 +182,8 @@ let lastVideoUrl: string | undefined;
 let story: StoryEditor | undefined;
 let analyze: AnalyzeUi | undefined;
 let assistant: AssistantUi | undefined;
+/** Project state replaced the assistant state while its pane was hidden (Phase 6). */
+let assistantStale = false;
 /** Name of the opened file (or example), recorded as `provenance.file` by infrastructure imports. */
 let sourceName: string | undefined;
 /** The source the current animation was made from, and the layout fixes applied to it. */
@@ -261,6 +264,10 @@ function selectSideTab(name: SideTab, focus = false): void {
     if (on && focus) tab.focus();
   }
   if (document.body.classList.contains("side-collapsed")) setSidebar(true);
+  if (name === "assistant" && assistantStale) {
+    assistantStale = false;
+    assistant?.documentChanged();
+  }
 }
 
 /** Six tabs may not fit a narrow sidebar: scroll the tab strip (only it) to show `tab`. */
@@ -556,6 +563,7 @@ async function run(options: UserScenarioOptions | undefined, keepControls: boole
     showImportSummary(r);
     analyze?.documentChanged(); // runs after this frame is painted
     assistant?.documentChanged();
+    workspace?.documentChanged();
     player.loop = ui.loop.checked;
     player.speed = Number(ui.speed.value);
     // with "reduce motion" the animation waits for the play button instead of starting itself
@@ -655,6 +663,7 @@ function showStory(shown: Story | undefined, how: { seek?: number; play?: boolea
   refreshTimeline();
   updateZoom();
   updateExportInfo();
+  workspace?.documentChanged(); // the story is part of the saved document
 }
 
 // --- layout and readability -----------------------------------------------------------------
@@ -738,6 +747,7 @@ function reload(next: Prepared): boolean {
   player.setStory(story!.shown);
   if (!edited) analyze?.documentChanged();
   assistant?.documentChanged();
+  workspace?.documentChanged();
   player.seek(at);
   if (playing) player.play();
   refreshTimeline();
@@ -1009,6 +1019,77 @@ const awsEditorHost: AwsEditorHost = {
   blocked: () => assistantBlocked(),
 };
 
+// --- projects (Phase 6; the logic lives in workspace-*.ts) ----------------------------------
+
+let workspace: WorkspaceUi | undefined;
+let awsEditor: ReturnType<typeof createAwsEditor> | undefined;
+
+/** Canonical document without the parts the editor keeps elsewhere (story, look). */
+const withoutLook = (doc: CanonicalDocument): CanonicalDocument => {
+  const plain = { ...doc };
+  delete plain.story;
+  delete plain.presentation;
+  return plain;
+};
+
+const workspaceHost: WorkspaceHost = {
+  authored() {
+    if (!current || edited || story?.isSuspended) return undefined;
+    const look = style();
+    const presentation = {
+      ...(look.theme !== "default" ? { theme: look.theme } : {}),
+      ...(look.dimInactive ? { dimInactive: true } : {}),
+    };
+    const told = story?.value;
+    return {
+      ...current.document,
+      ...(Object.keys(presentation).length ? { presentation } : {}),
+      ...(told ? { story: told } : {}),
+    };
+  },
+  async load(doc) {
+    if (assistantBlocked()) return false;
+    const before = current;
+    hideWelcome();
+    restoreSnapshot({
+      kind: "json",
+      text: JSON.stringify(doc, null, 2) + "\n",
+      name: undefined,
+      example: "",
+    });
+    await run(undefined, false);
+    return current !== before && !stale;
+  },
+  async preview(doc) {
+    if (!player || assistantBlocked()) return false;
+    const r = await prepare("json", JSON.stringify(doc), {}, player.measureTitle, style());
+    return r.ok && simulateHost.show(withoutLook(r.document), r.document.story);
+  },
+  endPreview: () => simulateHost.restore(),
+  showingOther: () => edited !== undefined,
+  resetSession() {
+    if (edited) simulateHost.restore();
+    if (awsEditor?.active) $("aws-ed-done").click();
+    docHistory.clear();
+    assistantSource = "";
+    editorOrigin = undefined;
+    layoutFixes.clear();
+    beforeFix = [];
+  },
+  assistant: () =>
+    assistant && {
+      state: assistant.state,
+      refresh: () => {
+        // the Assistant pane only renders while shown: a hidden pane is redrawn when selected
+        assistantStale = $("pane-assistant").hidden;
+        assistant?.documentChanged();
+      },
+    },
+  sourceInfo: () => ({ kind, fileName: sourceName }),
+  blocked: () =>
+    exporting ? "A video is being exported. Wait for it to finish, or cancel it first." : undefined,
+};
+
 // --- simulation -----------------------------------------------------------------------------
 
 /** The edited animation, kept while the player shows a simulation of it. */
@@ -1185,6 +1266,7 @@ function applyStyle(): void {
   player.seek(at);
   if (playing) player.play();
   updateZoom();
+  workspace?.documentChanged(); // theme and dimming are saved with the document
 }
 
 // --- diagnostic navigation: canvas highlight and source lines ------------------------------
@@ -2224,8 +2306,9 @@ async function main(): Promise<void> {
   simulate = new SimulateUi(simulateHost);
   awsSim = new AwsSimUi(simulateHost);
   analyze = new AnalyzeUi(analyzeHost);
-  assistant = new AssistantUi(assistantHost);
-  createAwsEditor(awsEditorHost);
+  workspace = new WorkspaceUi(workspaceHost);
+  assistant = new AssistantUi(workspace.wrapAssistantHost(assistantHost));
+  awsEditor = createAwsEditor(awsEditorHost);
   try {
     player = await Player.create(ui.canvas);
     player.onChange = () => {

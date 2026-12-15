@@ -1,0 +1,19 @@
+{
+  "name": "@archflow/workspace",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@archflow/architecture-intelligence": "0.1.0",
+    "@archflow/aws-architecture": "0.1.0",
+    "@archflow/canonical-model": "0.1.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@archflow/qa": "0.1.0"
+  }
+}

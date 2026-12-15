@@ -1,0 +1,626 @@
+{
+  "schema": "archflow/canonical@1",
+  "schemaMinor": 6,
+  "diagram": {
+    "id": "kubernetes-shop",
+    "name": "Kubernetes shop services",
+    "nodes": [
+      {
+        "id": "Service_shop_orders",
+        "label": "orders",
+        "subtitle": "Service LoadBalancer",
+        "kind": "balancer",
+        "x": 264,
+        "y": 208,
+        "w": 120,
+        "h": 60,
+        "groupId": "g_ns:shop",
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "Service/shop/orders",
+          "type": "Service",
+          "line": 88,
+          "attrs": {
+            "service_type": "LoadBalancer",
+            "ports": "8080",
+            "public": "true",
+            "selector": "app=orders"
+          }
+        }
+      },
+      {
+        "id": "Service_shop_payments",
+        "label": "payments",
+        "subtitle": "Service ClusterIP",
+        "kind": "balancer",
+        "x": 787,
+        "y": 64,
+        "w": 124,
+        "h": 60,
+        "groupId": "g_ns:shop",
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "Service/shop/payments",
+          "type": "Service",
+          "line": 122,
+          "attrs": {
+            "service_type": "ClusterIP",
+            "ports": "9000",
+            "public": "false",
+            "selector": "app=payments"
+          }
+        }
+      },
+      {
+        "id": "Service_data_postgres",
+        "label": "postgres",
+        "subtitle": "Service ClusterIP",
+        "kind": "balancer",
+        "x": 787,
+        "y": 463,
+        "w": 124,
+        "h": 60,
+        "groupId": "g_ns:data",
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "Service/data/postgres",
+          "type": "Service",
+          "line": 227,
+          "attrs": {
+            "service_type": "ClusterIP",
+            "ports": "5432",
+            "public": "false",
+            "headless": "true",
+            "selector": "app=postgres"
+          }
+        }
+      },
+      {
+        "id": "StatefulSet_data_postgres_volumeClaimTemplates_pgdata",
+        "label": "pgdata-postgres",
+        "subtitle": "VolumeClaimTemplate",
+        "kind": "db",
+        "x": 1300,
+        "y": 408,
+        "w": 182,
+        "h": 60,
+        "groupId": "g_ns:data",
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "StatefulSet/data/postgres/volumeClaimTemplates/pgdata",
+          "type": "VolumeClaimTemplate",
+          "line": 215,
+          "attrs": {
+            "storage": "20Gi",
+            "access_modes": "ReadWriteOnce",
+            "storage_class": "encrypted-gp3",
+            "provisioner": "ebs.csi.aws.com",
+            "encrypted": "true"
+          }
+        }
+      },
+      {
+        "id": "Deployment_shop_orders",
+        "label": "orders",
+        "subtitle": "Deployment",
+        "kind": "service",
+        "x": 489,
+        "y": 193,
+        "w": 120,
+        "h": 90,
+        "groupId": "g_ns:shop",
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "Deployment/shop/orders",
+          "type": "Deployment",
+          "line": 47,
+          "evidence": "roleBasis: default service (no database/cache/queue image or name)",
+          "attrs": {
+            "replicas": "2",
+            "ports": "8080",
+            "image": "example/orders:2.0",
+            "privileged": "false",
+            "healthcheck": "true",
+            "secrets_inline": "true",
+            "service_account": "orders-sa",
+            "automount_sa": "false",
+            "autoscaler": "orders-hpa",
+            "min_replicas": "2",
+            "max_replicas": "10",
+            "network_policy": "default-deny,allow-orders",
+            "default_deny_ingress": "true"
+          }
+        }
+      },
+      {
+        "id": "Deployment_shop_payments",
+        "label": "payments",
+        "subtitle": "Deployment",
+        "kind": "service",
+        "x": 1049,
+        "y": 64,
+        "w": 124,
+        "h": 60,
+        "groupId": "g_ns:shop",
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "Deployment/shop/payments",
+          "type": "Deployment",
+          "line": 100,
+          "evidence": "roleBasis: default service (no database/cache/queue image or name)",
+          "attrs": {
+            "host_network": "true",
+            "replicas": "1",
+            "image": "example/payments:1.0",
+            "privileged": "true",
+            "healthcheck": "false",
+            "network_policy": "default-deny",
+            "default_deny_ingress": "true"
+          }
+        }
+      },
+      {
+        "id": "CronJob_shop_nightly-report",
+        "label": "nightly-report",
+        "subtitle": "CronJob",
+        "kind": "service",
+        "x": 36,
+        "y": 208,
+        "w": 166,
+        "h": 60,
+        "groupId": "g_ns:shop",
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "CronJob/shop/nightly-report",
+          "type": "CronJob",
+          "line": 170,
+          "evidence": "roleBasis: default service (no database/cache/queue image or name)",
+          "attrs": {
+            "image": "example/report:1.0",
+            "privileged": "false",
+            "schedule": "0 2 * * *",
+            "network_policy": "default-deny",
+            "default_deny_ingress": "true"
+          }
+        }
+      },
+      {
+        "id": "StatefulSet_data_postgres",
+        "label": "postgres",
+        "subtitle": "StatefulSet",
+        "kind": "db",
+        "x": 1049,
+        "y": 463,
+        "w": 124,
+        "h": 60,
+        "groupId": "g_ns:data",
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "StatefulSet/data/postgres",
+          "type": "StatefulSet",
+          "line": 187,
+          "evidence": "roleBasis: image postgres -> db",
+          "attrs": {
+            "replicas": "1",
+            "ports": "5432",
+            "image": "docker.io/library/postgres:16",
+            "privileged": "false",
+            "healthcheck": "false"
+          }
+        }
+      },
+      {
+        "id": "ConfigMap_shop_orders-config",
+        "label": "orders-config",
+        "subtitle": "ConfigMap",
+        "kind": "document",
+        "x": 768,
+        "y": 160,
+        "w": 162,
+        "h": 60,
+        "groupId": "g_ns:shop",
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "ConfigMap/shop/orders-config",
+          "type": "ConfigMap",
+          "line": 21,
+          "attrs": {
+            "keys": "PAYMENTS_ADDR,LOG_LEVEL"
+          }
+        }
+      },
+      {
+        "id": "Secret_shop_orders-db",
+        "label": "orders-db",
+        "subtitle": "Secret",
+        "kind": "document",
+        "x": 783,
+        "y": 256,
+        "w": 132,
+        "h": 60,
+        "groupId": "g_ns:shop",
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "Secret/shop/orders-db",
+          "type": "Secret",
+          "line": 30,
+          "attrs": {
+            "variant": "Opaque"
+          }
+        }
+      },
+      {
+        "id": "PersistentVolumeClaim_data_pg-backups",
+        "label": "pg-backups",
+        "subtitle": "PersistentVolumeClaim",
+        "kind": "db",
+        "x": 1321,
+        "y": 504,
+        "w": 140,
+        "h": 60,
+        "groupId": "g_ns:data",
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "PersistentVolumeClaim/data/pg-backups",
+          "type": "PersistentVolumeClaim",
+          "line": 239,
+          "attrs": {
+            "storage": "50Gi",
+            "access_modes": "ReadWriteOnce",
+            "storage_class": "encrypted-gp3",
+            "provisioner": "ebs.csi.aws.com",
+            "encrypted": "true"
+          }
+        }
+      },
+      {
+        "id": "PersistentVolume_pv-backups",
+        "label": "pv-backups",
+        "subtitle": "PersistentVolume",
+        "kind": "db",
+        "x": 1591,
+        "y": 504,
+        "w": 140,
+        "h": 60,
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "PersistentVolume/pv-backups",
+          "type": "PersistentVolume",
+          "line": 252,
+          "attrs": {
+            "storage": "50Gi",
+            "storage_class": "encrypted-gp3"
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e_Service_shop_orders_Deployment_shop_orders",
+        "from": "Service_shop_orders",
+        "to": "Deployment_shop_orders",
+        "label": ":8080",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "waypoints": [
+          {
+            "x": 437,
+            "y": 238
+          }
+        ],
+        "interaction": "sync_request",
+        "labelPos": 0.7882,
+        "labelOffset": -17,
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "Service/shop/orders->Deployment/shop/orders",
+          "type": "Service",
+          "line": 93,
+          "evidence": "selector app=orders"
+        }
+      },
+      {
+        "id": "e_Service_shop_payments_Deployment_shop_payments",
+        "from": "Service_shop_payments",
+        "to": "Deployment_shop_payments",
+        "label": ":9000",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "waypoints": [
+          {
+            "x": 980,
+            "y": 94
+          }
+        ],
+        "interaction": "sync_request",
+        "labelPos": 0.2754,
+        "labelOffset": -17,
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "Service/shop/payments->Deployment/shop/payments",
+          "type": "Service",
+          "line": 126,
+          "evidence": "selector app=payments"
+        }
+      },
+      {
+        "id": "e_Service_data_postgres_StatefulSet_data_postgres",
+        "from": "Service_data_postgres",
+        "to": "StatefulSet_data_postgres",
+        "label": ":5432",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "waypoints": [
+          {
+            "x": 980,
+            "y": 493
+          }
+        ],
+        "interaction": "sync_request",
+        "labelPos": 0.2754,
+        "labelOffset": -17,
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "Service/data/postgres->StatefulSet/data/postgres",
+          "type": "Service",
+          "line": 232,
+          "evidence": "selector app=postgres"
+        }
+      },
+      {
+        "id": "e_Deployment_shop_orders_ConfigMap_shop_orders-config",
+        "from": "Deployment_shop_orders",
+        "to": "ConfigMap_shop_orders-config",
+        "label": "config",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "waypoints": [
+          {
+            "x": 639,
+            "y": 229
+          },
+          {
+            "x": 639,
+            "y": 190
+          }
+        ],
+        "interaction": "sync_request",
+        "labelPos": 0.6826,
+        "labelOffset": -17,
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "Deployment/shop/orders->ConfigMap/shop/orders-config",
+          "type": "Deployment",
+          "line": 72,
+          "evidence": "envFrom configMapRef orders-config"
+        }
+      },
+      {
+        "id": "e_Deployment_shop_orders_Secret_shop_orders-db",
+        "from": "Deployment_shop_orders",
+        "to": "Secret_shop_orders-db",
+        "label": "secret",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "waypoints": [
+          {
+            "x": 667,
+            "y": 247
+          },
+          {
+            "x": 667,
+            "y": 286
+          }
+        ],
+        "interaction": "sync_request",
+        "labelPos": 0.7409,
+        "labelOffset": -17,
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "Deployment/shop/orders->Secret/shop/orders-db",
+          "type": "Deployment",
+          "line": 77,
+          "evidence": "env DB_PASSWORD secretKeyRef orders-db"
+        }
+      },
+      {
+        "id": "e_Deployment_shop_orders_Service_shop_payments",
+        "from": "Deployment_shop_orders",
+        "to": "Service_shop_payments",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "dashed",
+        "routing": "orthogonal",
+        "waypoints": [
+          {
+            "x": 625,
+            "y": 211
+          },
+          {
+            "x": 625,
+            "y": 94
+          }
+        ],
+        "interaction": "sync_request",
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "Deployment/shop/orders->Service/shop/payments",
+          "type": "Deployment",
+          "line": 47,
+          "inferred": true,
+          "evidence": "ConfigMap orders-config key PAYMENTS_ADDR names service payments"
+        }
+      },
+      {
+        "id": "e_Deployment_shop_orders_Service_data_postgres",
+        "from": "Deployment_shop_orders",
+        "to": "Service_data_postgres",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "dashed",
+        "routing": "orthogonal",
+        "waypoints": [
+          {
+            "x": 653,
+            "y": 265
+          },
+          {
+            "x": 653,
+            "y": 493
+          }
+        ],
+        "interaction": "sync_request",
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "Deployment/shop/orders->Service/data/postgres",
+          "type": "Deployment",
+          "line": 47,
+          "inferred": true,
+          "evidence": "env DB_HOST names service postgres"
+        }
+      },
+      {
+        "id": "e_CronJob_shop_nightly-report_Service_shop_orders",
+        "from": "CronJob_shop_nightly-report",
+        "to": "Service_shop_orders",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "dashed",
+        "routing": "orthogonal",
+        "waypoints": [
+          {
+            "x": 233,
+            "y": 238
+          }
+        ],
+        "interaction": "sync_request",
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "CronJob/shop/nightly-report->Service/shop/orders",
+          "type": "CronJob",
+          "line": 170,
+          "inferred": true,
+          "evidence": "command/args names service orders"
+        }
+      },
+      {
+        "id": "e_StatefulSet_data_postgres_PersistentVolumeClaim_data__10bad665",
+        "from": "StatefulSet_data_postgres",
+        "to": "PersistentVolumeClaim_data_pg-backups",
+        "label": "volume",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "waypoints": [
+          {
+            "x": 1203,
+            "y": 503
+          },
+          {
+            "x": 1203,
+            "y": 534
+          }
+        ],
+        "interaction": "sync_request",
+        "labelPos": 0.6792,
+        "labelOffset": -17,
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "StatefulSet/data/postgres->PersistentVolumeClaim/data/pg-backups",
+          "type": "StatefulSet",
+          "line": 211,
+          "evidence": "volume persistentVolumeClaim pg-backups"
+        }
+      },
+      {
+        "id": "e_StatefulSet_data_postgres_StatefulSet_data_postgres_v_6817c3f4",
+        "from": "StatefulSet_data_postgres",
+        "to": "StatefulSet_data_postgres_volumeClaimTemplates_pgdata",
+        "label": "volume",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "waypoints": [
+          {
+            "x": 1189,
+            "y": 483
+          },
+          {
+            "x": 1189,
+            "y": 438
+          }
+        ],
+        "interaction": "sync_request",
+        "labelPos": 0.6875,
+        "labelOffset": -17,
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "StatefulSet/data/postgres->StatefulSet/data/postgres/volumeClaimTemplates/pgdata",
+          "type": "StatefulSet",
+          "line": 215,
+          "evidence": "volumeClaimTemplates pgdata"
+        }
+      },
+      {
+        "id": "e_PersistentVolumeClaim_data_pg-backups_PersistentVolum_4ddb13d8",
+        "from": "PersistentVolumeClaim_data_pg-backups",
+        "to": "PersistentVolume_pv-backups",
+        "label": "bound",
+        "direction": "forward",
+        "arrowHead": "triangle",
+        "stroke": "solid",
+        "routing": "orthogonal",
+        "waypoints": [
+          {
+            "x": 1526,
+            "y": 534
+          }
+        ],
+        "interaction": "sync_request",
+        "labelPos": 0.2773,
+        "labelOffset": -17,
+        "provenance": {
+          "format": "kubernetes",
+          "ref": "PersistentVolumeClaim/data/pg-backups->PersistentVolume/pv-backups",
+          "type": "PersistentVolumeClaim",
+          "line": 244,
+          "evidence": "volumeName pv-backups"
+        }
+      }
+    ],
+    "groups": [
+      {
+        "id": "g_ns:shop",
+        "label": "namespace shop",
+        "frame": {
+          "x": 20,
+          "y": 20,
+          "w": 1169,
+          "h": 312
+        }
+      },
+      {
+        "id": "g_ns:data",
+        "label": "namespace data",
+        "frame": {
+          "x": 771,
+          "y": 364,
+          "w": 727,
+          "h": 216
+        }
+      }
+    ]
+  }
+}

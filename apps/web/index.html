@@ -174,6 +174,27 @@
           <svg class="i" aria-hidden="true" focusable="false"><use href="#i-lock" /></svg>
           <span>Local</span><span class="privacy-text"> · nothing uploaded</span>
         </span>
+        <button
+          id="ws-open"
+          class="ghost"
+          title="Projects saved on this device"
+          aria-haspopup="dialog"
+        >
+          <svg class="i" aria-hidden="true" focusable="false"><use href="#i-file" /></svg
+          ><span class="lbl">Projects</span>
+        </button>
+        <button
+          id="ws-status"
+          class="ghost ws-status"
+          data-state="scratch"
+          title="Save status"
+          aria-describedby="ws-live"
+        >
+          <span class="ws-dot" aria-hidden="true"></span
+          ><span class="lbl" id="ws-status-text">Scratch</span>
+        </button>
+        <button id="ws-retry" class="ghost" title="Try saving again" hidden>Retry</button>
+        <span id="ws-live" class="sr-only" role="status" aria-live="polite"></span>
         <button id="open-examples" class="ghost" title="Browse example architectures">
           <svg class="i" aria-hidden="true" focusable="false"><use href="#i-grid" /></svg
           ><span class="lbl">Examples</span>
@@ -1508,9 +1529,144 @@
           <dd>Close a dialog, leave presentation</dd>
           <dt><kbd>?</kbd></dt>
           <dd>This list</dd>
+          <dt><kbd>Ctrl</kbd>+<kbd>S</kbd></dt>
+          <dd>Save the project (in scratch mode: save as a new project)</dd>
         </dl>
       </div>
     </dialog>
+
+    <!-- Phase 6: projects, versions and save status (workspace-ui.ts fills these as text) -->
+    <dialog id="ws-dialog" class="dialog ws-wide" aria-labelledby="ws-h">
+      <form method="dialog" class="dialog-head">
+        <h2 id="ws-h">Projects</h2>
+        <button class="icon-btn" value="close" title="Close" id="ws-close">
+          <svg class="i" aria-hidden="true" focusable="false"><use href="#i-close" /></svg
+          ><span class="sr-only">Close</span>
+        </button>
+      </form>
+      <div class="dialog-body ws-body">
+        <p id="ws-degraded" class="ws-banner" role="alert" hidden></p>
+        <section class="ws-section" id="ws-current" aria-labelledby="ws-current-h">
+          <h3 id="ws-current-h">Current project</h3>
+          <div id="ws-current-body"></div>
+        </section>
+        <section class="ws-section" aria-labelledby="ws-new-h">
+          <h3 id="ws-new-h">New project</h3>
+          <div class="ws-grid">
+            <label class="field"
+              ><span class="field-label">Name</span
+              ><input id="ws-new-name" type="text" maxlength="120" autocomplete="off"
+            /></label>
+            <label class="field"
+              ><span class="field-label">Start from</span
+              ><select id="ws-new-from"></select
+            ></label>
+            <label class="field"
+              ><span class="field-label">Workspace</span
+              ><input
+                id="ws-new-workspace"
+                type="text"
+                maxlength="60"
+                value="Personal"
+                autocomplete="off"
+            /></label>
+            <label class="field"
+              ><span class="field-label">Description (optional)</span
+              ><input id="ws-new-desc" type="text" maxlength="500" autocomplete="off"
+            /></label>
+          </div>
+          <p id="ws-new-info" class="muted small"></p>
+          <div class="ws-row">
+            <button id="ws-create" class="primary" type="button">Create and open</button>
+            <button id="ws-import" type="button">Import project…</button>
+            <input type="file" id="ws-import-file" accept=".json,application/json" hidden />
+          </div>
+          <p id="ws-new-msg" class="ws-msg" role="status" aria-live="polite"></p>
+        </section>
+        <section class="ws-section" aria-labelledby="ws-list-h">
+          <h3 id="ws-list-h">Your projects</h3>
+          <div id="ws-recent" class="ws-recent"></div>
+          <div class="ws-filters">
+            <label class="field"
+              ><span class="field-label">Search</span
+              ><input id="ws-search" type="search" autocomplete="off"
+            /></label>
+            <label class="field"
+              ><span class="field-label">Show</span
+              ><select id="ws-filter">
+                <option value="active">Active</option>
+                <option value="favorites">Favorites</option>
+                <option value="archived">Archived</option>
+                <option value="all">All</option>
+              </select></label
+            >
+            <label class="field"
+              ><span class="field-label">Workspace</span
+              ><select id="ws-workspace">
+                <option value="">All workspaces</option>
+              </select></label
+            >
+            <label class="field"
+              ><span class="field-label">Sort by</span
+              ><select id="ws-sort">
+                <option value="updated">Last updated</option>
+                <option value="opened">Last opened</option>
+                <option value="name">Name</option>
+              </select></label
+            >
+          </div>
+          <p id="ws-list-status" class="muted small" role="status" aria-live="polite"></p>
+          <ul id="ws-list" class="ws-list"></ul>
+        </section>
+        <p id="ws-persist" class="muted small"></p>
+      </div>
+    </dialog>
+
+    <dialog id="ws-history-dialog" class="dialog ws-wide" aria-labelledby="ws-history-h">
+      <form method="dialog" class="dialog-head">
+        <h2 id="ws-history-h">Version history</h2>
+        <button class="icon-btn" value="close" title="Close" id="ws-history-close">
+          <svg class="i" aria-hidden="true" focusable="false"><use href="#i-close" /></svg
+          ><span class="sr-only">Close</span>
+        </button>
+      </form>
+      <div class="dialog-body ws-body">
+        <p id="ws-history-doc" class="muted small"></p>
+        <div class="ws-row">
+          <button id="ws-history-save" type="button">Save version…</button>
+          <button id="ws-history-undo" type="button" hidden>Undo restore</button>
+        </div>
+        <div class="ws-filters">
+          <label class="field"
+            ><span class="field-label">Compare</span
+            ><select id="ws-cmp-a"></select
+          ></label>
+          <label class="field"
+            ><span class="field-label">with</span
+            ><select id="ws-cmp-b"></select
+          ></label>
+          <button id="ws-cmp-go" type="button" class="ws-cmp-go">Compare</button>
+        </div>
+        <div id="ws-cmp-result" class="ws-cmp" aria-live="polite"></div>
+        <p id="ws-history-status" class="ws-msg" role="status" aria-live="polite"></p>
+        <ol id="ws-versions" class="ws-versions"></ol>
+      </div>
+    </dialog>
+
+    <dialog id="ws-modal" class="dialog narrow" aria-labelledby="ws-modal-h">
+      <div class="dialog-head"><h2 id="ws-modal-h">Confirm</h2></div>
+      <div class="dialog-body">
+        <div id="ws-modal-body"></div>
+        <p id="ws-modal-error" class="ws-msg error" role="alert"></p>
+      </div>
+      <div class="dialog-foot" id="ws-modal-foot"></div>
+    </dialog>
+
+    <div id="ws-preview" class="ws-preview" role="region" aria-label="Version preview" hidden>
+      <span id="ws-preview-text"></span>
+      <button id="ws-preview-restore" type="button">Restore this version</button>
+      <button id="ws-preview-exit" type="button" class="primary">Back to current</button>
+    </div>
 
     <footer class="foot">
       <span>ArchFlow AI · MIT licence</span>
