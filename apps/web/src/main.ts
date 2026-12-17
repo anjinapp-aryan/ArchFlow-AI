@@ -1051,6 +1051,10 @@ const workspaceHost: WorkspaceHost = {
     if (assistantBlocked()) return false;
     const before = current;
     hideWelcome();
+    // a stored document carries its own look: one without it must not keep the previous one
+    const look = { theme: ui.theme.value, dim: ui.dim.checked };
+    ui.theme.value = doc.presentation?.theme ?? "default";
+    ui.dim.checked = doc.presentation?.dimInactive ?? false;
     restoreSnapshot({
       kind: "json",
       text: JSON.stringify(doc, null, 2) + "\n",
@@ -1058,6 +1062,10 @@ const workspaceHost: WorkspaceHost = {
       example: "",
     });
     await run(undefined, false);
+    if (current === before) {
+      ui.theme.value = look.theme;
+      ui.dim.checked = look.dim;
+    }
     return current !== before && !stale;
   },
   async preview(doc) {
@@ -1081,7 +1089,7 @@ const workspaceHost: WorkspaceHost = {
       state: assistant.state,
       refresh: () => {
         // the Assistant pane only renders while shown: a hidden pane is redrawn when selected
-        assistantStale = $("pane-assistant").hidden;
+        assistantStale = $("pane-assistant").hidden !== false;
         assistant?.documentChanged();
       },
     },

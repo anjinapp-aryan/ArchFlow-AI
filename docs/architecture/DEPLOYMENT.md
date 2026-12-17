@@ -28,7 +28,7 @@ flowchart TD
   end
 
   subgraph ci["Every push to main (GitHub Actions, ci.yml)"]
-    P["git push origin main"] --> C1["Matrix: check<br/>typecheck, lint, unit tests, licences<br/>(ubuntu + windows)"]
+    P["git push origin main"] --> C1["Matrix: check<br/>typecheck, lint, unit tests,<br/>timing tests (serial step), licences<br/>(ubuntu + windows)"]
     P --> C2["Matrix: engine<br/>WASM build, goldens, browser tests, web build<br/>(ubuntu + windows)"]
     C1 --> G{"All 4 jobs green?"}
     C2 --> G

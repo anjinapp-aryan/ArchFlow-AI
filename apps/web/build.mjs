@@ -1,6 +1,12 @@
 #!/usr/bin/env node
 // Production build of the web app into apps/web/dist (static files for Cloudflare Workers
 // Static Assets or any static host). Deterministic: content-hashed asset names, no timestamps.
+//
+// `node apps/web/build.mjs --test-hooks --out <dir>` makes the browser tests' build instead: the
+// same bundle with `__ARCHFLOW_TEST_HOOKS__` defined as true (the automation hook
+// `globalThis.__archflowWorkspace` is installed), written to <dir>, never to apps/web/dist, so
+// it cannot be deployed. The production build defines the flag as false and refuses a bundle
+// that still contains the hook.
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
@@ -18,7 +24,31 @@ import { build } from "esbuild";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
-const dist = join(here, "dist");
+const args = process.argv.slice(2);
+const testHooks = args.includes("--test-hooks");
+const outIdx = args.indexOf("--out");
+const outArg = outIdx >= 0 ? args[outIdx + 1] : undefined;
+const unknown = args.filter((a, i) => a !== "--test-hooks" && i !== outIdx && i !== outIdx + 1);
+if (unknown.length > 0 || (outIdx >= 0 && !outArg)) {
+  console.error(`[web] usage: build.mjs [--test-hooks --out <dir>] (got: ${args.join(" ")})`);
+  process.exit(2);
+}
+const prodDist = join(here, "dist");
+const dist = outArg ? resolve(outArg) : prodDist;
+if (testHooks && (!outArg || dist === prodDist || dist.startsWith(prodDist + sep))) {
+  console.error("[web] --test-hooks needs --out <dir> outside apps/web/dist (never deployable)");
+  process.exit(2);
+}
+// never empty a folder that is not ours: <dir> must be missing, empty or an earlier build
+if (
+  outArg &&
+  existsSync(dist) &&
+  readdirSync(dist).length > 0 &&
+  !existsSync(join(dist, "build-manifest.json"))
+) {
+  console.error(`[web] ${dist} is not empty and not an earlier build; refusing to replace it`);
+  process.exit(2);
+}
 const assets = join(dist, "assets");
 const hash8 = (buf) => createHash("sha256").update(buf).digest("hex").slice(0, 10);
 
@@ -54,7 +84,10 @@ const js = await build({
   entryNames: "[name]",
   chunkNames: "chunk-[hash]",
   loader: { ".txt": "text", ".mmd": "text", ".drawio": "text", ".puml": "text" },
-  define: { "process.env.NODE_ENV": '"production"' },
+  define: {
+    "process.env.NODE_ENV": '"production"',
+    __ARCHFLOW_TEST_HOOKS__: testHooks ? "true" : "false",
+  },
 });
 const css = await build({ ...common, entryPoints: [join(here, "src", "styles.css")] });
 const entryOut = js.outputFiles.find((f) => f.path.endsWith(`${sep}app.js`));
@@ -64,6 +97,12 @@ const appCss = css.outputFiles[0].contents;
 for (const f of js.outputFiles)
   if (/\beval\(|new Function\(/.test(Buffer.from(f.contents).toString("utf8"))) {
     console.error(`[web] ${f.path} contains eval/new Function - refusing to build`);
+    process.exit(1);
+  }
+// the browser tests' automation hook ships only in the test build
+for (const f of js.outputFiles)
+  if (!testHooks && Buffer.from(f.contents).toString("utf8").includes("__archflowWorkspace")) {
+    console.error(`[web] ${f.path} contains the test hook __archflowWorkspace - refusing to build`);
     process.exit(1);
   }
 const engine = readFileSync(engineSrc);
@@ -144,4 +183,4 @@ const report = Object.fromEntries(
 writeFileSync(join(dist, "build-manifest.json"), JSON.stringify(report, null, 2) + "\n");
 for (const [f, s] of Object.entries(report))
   console.log(`[web] ${f}  ${s.bytes} B  (${s.gzip} B gzip)`);
-console.log(`[web] built ${dist}`);
+console.log(`[web] built ${dist}${testHooks ? " (test build: automation hook included)" : ""}`);

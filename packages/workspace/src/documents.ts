@@ -61,7 +61,8 @@ export interface CreateDocumentInput {
 
 const PROJECT_RETRIES = 4;
 
-function assertWritable(p: ProjectRecord): void {
+/** Archived projects are read only: every write to them is refused. */
+export function assertWritable(p: ProjectRecord): void {
   if (p.status !== "active")
     throw new WorkspaceError("invalid", "the project is archived; unarchive it to edit");
 }
@@ -261,6 +262,7 @@ export async function removeDocument(
     if (doc.revision !== expected)
       throw new WorkspaceError("conflict", `document ${id} changed (revision ${doc.revision})`);
     const p = await requireProject(provider, doc.projectId);
+    assertWritable(p);
     const ok = await provider.batch([
       { store: "documents", key: id, delete: true, expectedRevision: expected },
       ...documentCascade(id),

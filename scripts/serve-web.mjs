@@ -31,7 +31,7 @@ import {
 } from "../packages/llm-instructions/src/index.ts";
 
 // ARCHFLOW_DIST serves another copy of the build (e.g. a frozen snapshot for long QA runs)
-const root = process.env.ARCHFLOW_DIST
+const defaultRoot = process.env.ARCHFLOW_DIST
   ? resolve(process.env.ARCHFLOW_DIST)
   : resolve(fileURLToPath(new URL("../apps/web/dist", import.meta.url)));
 const TYPES = {
@@ -231,10 +231,13 @@ function apiHandler(port, llm) {
 /**
  * options.llm: { env?, fetch?, quiet? } - tests inject an environment and a mock fetch so no
  * provider is ever called from CI.
+ * options.root: serve another build folder (the browser tests' build with the automation hook,
+ * `apps/web/build.mjs --test-hooks --out <dir>`); default apps/web/dist or ARCHFLOW_DIST.
  */
 export function startServer(port = 0, options = {}) {
+  const root = options.root ? resolve(options.root) : defaultRoot;
   if (!existsSync(join(root, "index.html")))
-    throw new Error("apps/web/dist is not built (npm run web:build)");
+    throw new Error(`${root} is not built (npm run web:build)`);
   const rules = parseHeaders(readFileSync(join(root, "_headers"), "utf8"));
   let server;
   const api = apiHandler(() => server.address().port, options.llm ?? {});

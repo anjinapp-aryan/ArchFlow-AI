@@ -456,3 +456,39 @@ describe("previewImport / importProject", () => {
     await expectCode(importProject(new MemoryProvider(), {}, "replace" as never), "invalid");
   });
 });
+
+describe("artifact nesting round trip", () => {
+  it("an artifact at the deepest allowed nesting exports and imports again", async () => {
+    const env = testEnv(7);
+    const provider = new MemoryProvider();
+    const project = await createProject(provider, { name: "Deep" }, env);
+    const doc = await createDocument(
+      provider,
+      project.id,
+      { name: "Main", canonical: canonical(["A"]) },
+      env,
+    );
+    // nest until the artifact write gate refuses, then keep the deepest accepted payload
+    let deepest: Record<string, unknown> | undefined;
+    for (let n = 1; n < 80; n++) {
+      let payload: Record<string, unknown> = { leaf: true };
+      for (let i = 0; i < n; i++) payload = { x: payload };
+      try {
+        await putArtifact(
+          provider,
+          { projectId: project.id, documentId: doc.id, kind: "assistant-state", payload },
+          {},
+          env,
+        );
+        deepest = payload;
+      } catch {
+        break;
+      }
+    }
+    expect(deepest).toBeDefined();
+    const text = bundleToJson(await exportProject(provider, project.id, env));
+    const preview = await previewImport(new MemoryProvider(), text);
+    expect(preview.errors).toEqual([]);
+    expect(preview.ok).toBe(true);
+  });
+});

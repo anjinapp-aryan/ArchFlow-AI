@@ -4,8 +4,9 @@ Date: 2026-12-15. Scope: `packages/workspace` failure handling, atomicity, concu
 recovery, performance and storage size, backup and restore, the Kubernetes template, and the
 Cloudflare impact of Phase 6. Security is in `PHASE6_SECURITY_REPORT.md`.
 
-**Verdict: PASS WITH LIMITATIONS.** Two reliability defects were found and fixed (section 2). The
-UI still enforces the old 8 MB import limit (request R1 to the Lead).
+**Verdict: PASS WITH LIMITATIONS.** Two reliability defects were found and fixed (section 2). Request R1
+(the UI's old 8 MB import limit) was resolved during integration: the UI now uses
+`BUNDLE_LIMITS.maxBytes` (64 MB).
 
 ## 1. Environment
 

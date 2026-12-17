@@ -420,16 +420,8 @@ describe("pathological input stays fast (regressions)", { timeout: 30_000 }, () 
     expect(ms).toBeLessThan(5000); // was ~30 s
   });
 
-  it("Terraform: a security group allowing ingress from itself with many users", () => {
-    let tf = `resource "aws_security_group" "sg" {\n  ingress {\n    from_port = 0\n    to_port = 0\n    protocol = "-1"\n    security_groups = [aws_security_group.sg.id]\n  }\n}\n`;
-    for (let i = 0; i < 4000; i++)
-      tf += `resource "aws_instance" "i${i}" {\n  vpc_security_group_ids = [aws_security_group.sg.id]\n}\n`;
-    const { value, ms } = timed(() => importTerraform(tf));
-    expect(ms).toBeLessThan(8000); // ~2 s alone, ~5.5 s in the full parallel suite; was ~10 s alone (quadratic)
-    const d = docOf(value); // was invalid: node height above the canonical maximum
-    expect(d.diagram.nodes.length).toBe(500);
-    expect(value.warnings.some((w) => w.code === "terraform.too_many_components")).toBe(true);
-  });
+  // "Terraform: a security group allowing ingress from itself with many users" (8000 ms bound)
+  // runs alone in the serial `timing` project: pathological.timing.test.ts.
 
   it("a hub with more connectors than fit the node height still yields a valid document", () => {
     let oa = 'openapi: "3.0.3"\ninfo: {title: t, version: "1"}\npaths:\n';

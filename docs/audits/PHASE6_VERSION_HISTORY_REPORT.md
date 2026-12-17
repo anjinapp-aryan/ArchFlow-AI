@@ -80,7 +80,8 @@ and `packages/workspace/test/{versions,compare,export-import}.test.ts`, against
   Every revision is exported as 1 (no revision coupling). `bundleToJson` writes deterministic
   text: sorted keys, 2-space indentation, trailing newline.
 - `previewImport(provider, textOrValue)` checks, in this order:
-  1. Size limit of 8 MB.
+  1. Size limit of 64 MB (`BUNDLE_LIMITS.maxBytes`; raised from the original 8 MB, see the
+     reliability report, R1).
   2. Plain JSON only: no `__proto__`/`constructor`/`prototype` keys, functions, Dates, class
      instances or non-finite numbers, and at most 64 levels deep.
   3. The schema id.
@@ -163,7 +164,7 @@ Coverage:
   - errors found behind a recomputed hash: version hash, canonical, references, duplicate ids,
     newer schema, artifact payload rules;
   - malformed bundles: bad JSON, wrong schema, null, array, unknown keys, bad id, `__proto__`,
-    Date, NaN, function, more than 8 MB, more than 200 documents; `Object.prototype` is not
+    Date, NaN, function, more than the size limit, more than 200 documents; `Object.prototype` is not
     polluted;
   - conflict preview, and a merge that adds only the new document and never overwrites;
   - copy remapping, with no old id left in any copied record, every reference resolving, the
@@ -218,7 +219,8 @@ the bundle through `canonical-model`.
    `{ ok, projectId, projectName, documentCount, versionCount, artifactCount, conflicts,
    projectExists, mergeableDocumentCount, errors }`. `snapshot` returns `{ outcome, version,
    pruned, documentRevision }`.
-4. Agent P: `duplicateProject` with versions does not remap `restore` links or the version ids
+4. (Resolved during integration: `duplicateProject` now remaps `restore` links and version ids
+   in payloads.) Original request: `duplicateProject` with versions does not remap `restore` links or the version ids
    inside `import-metadata` payloads (it remaps only `ai-proposal` entries). A copy keeps
    pointers to the source project's versions.
 

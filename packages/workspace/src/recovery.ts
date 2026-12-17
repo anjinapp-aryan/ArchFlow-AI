@@ -4,7 +4,8 @@ import {
   type DocumentRecord,
   type RecoverySnapshot,
 } from "./db-schema.ts";
-import { prepareCanonical, requireDocument } from "./documents.ts";
+import { assertWritable, prepareCanonical, requireDocument } from "./documents.ts";
+import { requireProject } from "./projects.ts";
 import { canonicalJSON } from "./hash.ts";
 import { assertId, defaultEnv, type WorkspaceEnv } from "./ids.ts";
 import { upgradeRecord, type StorageProvider } from "./provider.ts";
@@ -24,6 +25,7 @@ export async function writeRecovery(
   assertId(documentId, "d");
   const value = prepareCanonical(canonical);
   const doc = await requireDocument(provider, documentId);
+  assertWritable(await requireProject(provider, doc.projectId));
   const snap: Omit<RecoverySnapshot, "revision"> = {
     schemaVersion: WORKSPACE_SCHEMA_VERSION,
     projectId: doc.projectId,

@@ -63,6 +63,12 @@ export interface SnapshotInput {
   artifacts?: VersionArtifacts;
   /** The version this content derives from; default: the document's current version. */
   parentVersionId?: string | null;
+  /**
+   * `false`: never update the latest version in place, even within the coalescing window (for
+   * content that must stay in the history as it is, such as stored content about to be replaced).
+   * Duplicates of the latest version are still skipped. Default `true`.
+   */
+  coalesce?: boolean;
 }
 
 export interface SnapshotResult {
@@ -262,6 +268,8 @@ export async function snapshotVersion(
     throw new WorkspaceError("invalid", "Invalid AI proposal id.");
   }
   if (input.parentVersionId != null) requireId(input.parentVersionId, "v", "parent version");
+  if (input.coalesce !== undefined && typeof input.coalesce !== "boolean")
+    throw new WorkspaceError("invalid", "Invalid coalesce flag.");
   const canonical = prepareCanonical(input.canonical);
   const artifacts = cleanArtifacts(input.artifacts);
   const env = opts.env ?? defaultEnv;
@@ -271,6 +279,9 @@ export async function snapshotVersion(
   const doc = await loadDocument(provider, documentId, projectId);
   const contentHash = await hashCanonical(canonical);
   const versions = await loadVersions(provider, documentId);
+  // a parent must be a version of this document: never a link into another document or project
+  if (input.parentVersionId != null && !versions.some((v) => v.id === input.parentVersionId))
+    throw new WorkspaceError("invalid", "The parent version does not belong to this document.");
   const latest = versions[0];
   const artifactsJson = stableJson(artifacts ?? null);
 
@@ -310,6 +321,7 @@ export async function snapshotVersion(
   const age = latest ? now - Date.parse(latest.createdAt) : Infinity;
   if (
     latest &&
+    input.coalesce !== false &&
     input.source !== "restore" &&
     latest.source === input.source &&
     age >= 0 &&

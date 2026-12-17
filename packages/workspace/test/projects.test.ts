@@ -15,8 +15,8 @@ import {
   unarchiveProject,
   updateProject,
 } from "../src/projects.ts";
-import { createDocument, listDocuments, saveDocument } from "../src/documents.ts";
-import { putArtifact, listArtifacts, getArtifact } from "../src/artifacts.ts";
+import { createDocument, listDocuments, removeDocument, saveDocument } from "../src/documents.ts";
+import { putArtifact, listArtifacts, getArtifact, removeArtifact } from "../src/artifacts.ts";
 import { writeRecovery } from "../src/recovery.ts";
 import { metaKeys, type VersionRecord } from "../src/db-schema.ts";
 import { restoreVersion, snapshotVersion } from "../src/versions.ts";
@@ -110,6 +110,24 @@ describe("projects", () => {
     );
     const back = await unarchiveProject(p, pr.id, undefined, env);
     expect(back.status).toBe("active");
+  });
+
+  it("an archived project refuses document delete, artifact delete and recovery writes", async () => {
+    const pr = await createProject(p, { name: "Frozen" }, env);
+    const doc = await createDocument(p, pr.id, { name: "D", canonical: chainDoc() }, env);
+    const art = await putArtifact(
+      p,
+      { projectId: pr.id, documentId: doc.id, kind: "requirements", payload: { r: 1 } },
+      {},
+      env,
+    );
+    await archiveProject(p, pr.id, undefined, env);
+    expect(await codeOf(removeDocument(p, doc.id, undefined, env))).toBe("invalid");
+    expect(await codeOf(removeArtifact(p, art.id))).toBe("invalid");
+    expect(await codeOf(writeRecovery(p, doc.id, chainDoc(), {}, env))).toBe("invalid");
+    expect((await listDocuments(p, pr.id)).length).toBe(1);
+    expect((await listArtifacts(p, pr.id)).map((a) => a.id)).toEqual([art.id]);
+    expect(await p.get("meta", metaKeys.recovery(doc.id))).toBeUndefined();
   });
 
   it("remove cascades documents, versions, artifacts, recovery, slots and recent entry atomically", async () => {

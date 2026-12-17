@@ -155,6 +155,19 @@ describe("project isolation inside one workspace", () => {
         }),
       ),
     ).toBe("not-found");
+    // a snapshot of A's document whose parent is a version of B's document
+    expect(
+      await code(
+        ws.versions.snapshot({
+          projectId: a.project.id,
+          documentId: a.doc.id,
+          canonical: chainDoc(2),
+          summary: "x",
+          source: "manual-edit",
+          parentVersionId: b.v1.id,
+        }),
+      ),
+    ).toBe("invalid");
     // an artifact for B's document filed under A's project
     expect(
       await code(

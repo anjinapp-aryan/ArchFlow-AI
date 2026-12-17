@@ -181,6 +181,27 @@ describe("snapshotVersion", () => {
     ]);
   });
 
+  it("never coalesces a snapshot taken with coalesce: false (duplicates are still skipped)", async () => {
+    const { env, provider, doc, snap } = await setup();
+    const v1 = await snap(["A"], { source: "import", summary: "Initial version (imported)" });
+    env.advance(5_000);
+    const kept = await snap(["A", "B"], { source: "import", coalesce: false });
+    expect(kept.outcome).toBe("created");
+    expect(kept.version.id).not.toBe(v1.version.id);
+    expect(kept.version.parentVersionId).toBe(v1.version.id);
+    env.advance(5_000);
+    const dup = await snap(["A", "B"], { source: "import", coalesce: false });
+    expect(dup.outcome).toBe("duplicate");
+    const list = await listVersions(provider, doc.id);
+    expect(list.map((v) => v.canonical.diagram.nodes.map((n) => n.label))).toEqual([
+      ["A", "B"],
+      ["A"],
+    ]);
+    await expect(snap(["C"], { coalesce: "no" as unknown as boolean })).rejects.toMatchObject({
+      code: "invalid",
+    });
+  });
+
   it("caps the history, pruning the oldest but never the current version or the latest restore anchors", async () => {
     const { env, provider, doc, snap } = await setup();
     const ids: string[] = [];

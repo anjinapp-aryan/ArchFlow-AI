@@ -5,7 +5,7 @@ import {
   parseCanonical,
 } from "@archflow/canonical-model";
 import * as z from "zod/mini";
-import { validateArtifactPayload } from "./artifacts.ts";
+import { ARTIFACT_LIMITS, validateArtifactPayload } from "./artifacts.ts";
 import {
   ARTIFACT_KINDS,
   WORKSPACE_SCHEMA_VERSION,
@@ -51,6 +51,12 @@ export const BUNDLE_LIMITS = {
   maxVersions: 5000,
   maxArtifacts: 2000,
   maxErrors: 50,
+  /**
+   * Nesting allowed in a bundle: an artifact payload may be nested `ARTIFACT_LIMITS.maxDepth`
+   * levels and sits at most 5 levels deep in the bundle (versions[] > version > artifacts >
+   * kind > payload), so every artifact that can be stored can be exported and imported again.
+   */
+  maxDepth: ARTIFACT_LIMITS.maxDepth + 8,
 } as const;
 const IMPORTED_SUFFIX = " (imported)";
 
@@ -300,7 +306,7 @@ async function checkBundle(input: unknown): Promise<Checked> {
       return fail("The file is not valid JSON.");
     }
   }
-  const unsafe = jsonSafetyIssue(value);
+  const unsafe = jsonSafetyIssue(value, BUNDLE_LIMITS.maxDepth);
   if (unsafe) return fail(`The bundle is not plain JSON data (${unsafe}).`);
   if (new TextEncoder().encode(JSON.stringify(value)).length > BUNDLE_LIMITS.maxBytes) {
     return fail(`The bundle is larger than ${BUNDLE_LIMITS.maxBytes / 1048576} MB.`);

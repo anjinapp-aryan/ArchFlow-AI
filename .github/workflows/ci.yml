@@ -29,6 +29,8 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run test:unit
+      - name: Timing bounds, alone and serially (mandatory; never in the parallel unit run)
+        run: npm run test:timing
       - run: npm run licenses:check
       - name: Importer corpus files match their generator
         run: node scripts/make-corpus.mjs --check

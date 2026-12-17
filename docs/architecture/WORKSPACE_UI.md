@@ -29,6 +29,24 @@ dependency, no network request: IndexedDB and `BroadcastChannel` only.
 - **What is saved**: `WorkspaceHost.authored()` = the animated document plus the story editor's
   story and the theme/dimming as `presentation` (the same document "Download JSON" writes).
   Undefined while a simulation or a version preview is shown, so neither is ever saved.
+- **A stored document the pipeline refuses** (for example from an imported bundle): the editor
+  keeps showing what it showed before, so the document is marked `unloaded` and nothing from the
+  editor is written to it by autosave or snapshots. The source panel holds the stored JSON. The
+  status reads "Not saved" (state `error`), and Ctrl+S refuses: the previous project's diagram is
+  never saved into the document (F1).
+- **Repairing it** (N1): once the editor animates a diagram whose components, connectors or
+  groups differ from what it showed when the load failed (`repairedFor`, compared by
+  `diagramKey`; a theme change or story edit of the previous diagram is not a repair), the status
+  becomes "Unsaved" (state `dirty`, "Unsaved repair"), and the repair is written as a recovery
+  snapshot only. It reaches the document only by an explicit approval: Ctrl+S (or "Save now")
+  asks "Save the repaired diagram into this document?", and "Save and leave" when leaving. On
+  approval the stored content is first kept as a version ("Before replacing content that could
+  not be animated", `coalesce: false`, so it can never be merged into another version), then the
+  repair is saved and the document behaves normally. Closing or switching projects with an
+  unsaved repair asks (Stay / Discard and leave / Save and leave); closing the tab triggers the
+  browser's `beforeunload` prompt. Restoring a recovery snapshot into a refused document loads it
+  as a pending repair under the same rules; it is never saved without approval. A restore of a
+  version that animates, or "Reload theirs" with content that animates, clears the mark.
 - **Change detection**: `documentChanged()` compares `docKey(authored)` with the stored key and
   schedules autosave only on a real change. Loads made by the workspace itself set `loading`
   and are not edits.
@@ -126,4 +144,9 @@ Ctrl+S / Ctrl+Shift+S. No new side tab, so the existing tab order is unchanged.
   AWS and non-AWS journeys, assistant data across reload, two-project isolation, stale write
   from a second tab, dashboard search/filter/archive/delete/focus.
 - Test hook: `globalThis.__archflowWorkspace` (`info`, `ready`, `seedAssistant` through the
-  adapter, `assistantPayloads`, `flush`, `stored`, `editor`). It can do nothing a user cannot.
+  adapter, `assistantPayloads`, `flush`, `stored`, `editor`, `versions`, `recovery`). It exists
+  only in the test build: `node apps/web/build.mjs --test-hooks --out <dir>` defines
+  `__ARCHFLOW_TEST_HOOKS__` as true and writes outside `apps/web/dist`. The production build
+  defines it as false (esbuild drops the code) and refuses a bundle that still names the hook;
+  the journey file builds both, drives the test build, and checks that the production bundle and
+  page expose no hook. Both builds are otherwise the same bundle.

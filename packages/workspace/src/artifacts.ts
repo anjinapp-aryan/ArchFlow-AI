@@ -6,7 +6,7 @@ import {
   type ArtifactRecord,
   type ArtifactSlotMeta,
 } from "./db-schema.ts";
-import { requireDocument } from "./documents.ts";
+import { assertWritable, requireDocument } from "./documents.ts";
 import { canonicalJSON, forbiddenKeyPath } from "./hash.ts";
 import { assertId, defaultEnv, isId, type WorkspaceEnv } from "./ids.ts";
 import { requireProject } from "./projects.ts";
@@ -285,6 +285,7 @@ export async function removeArtifact(provider: StorageProvider, id: string): Pro
   assertId(id, "a");
   const a = await readRecord(provider, "artifacts", id);
   if (!a) return;
+  assertWritable(await requireProject(provider, a.projectId));
   const ok = await provider.batch([
     { store: "artifacts", key: id, delete: true, expectedRevision: a.revision },
     { store: "meta", key: metaKeys.artifactSlot(a.projectId, a.documentId, a.kind), delete: true },

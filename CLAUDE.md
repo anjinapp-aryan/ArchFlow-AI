@@ -21,6 +21,7 @@ npm run lint           # eslint . && prettier --check .
 npm run format         # prettier --write .
 npm run test:unit      # Node-only vitest project
 npm run test:browser   # *.browser.test.ts: headless Chrome, WASM engine, goldens; fails loudly without engine:build or Chrome
+npm run test:timing    # *.timing.test.ts: exact wall-clock bounds, alone and serially (own CI step)
 
 npx vitest run packages/canonical-model/test/validate.test.ts   # single file
 npx vitest run --project unit -t "name of test"                 # single test by name
@@ -36,9 +37,11 @@ npm run corpus:generate                  # regenerate fixtures/diagrams; CI chec
 npm run engine:verify                    # compare build/engine/manifest.json with engine/expected-hashes.json
 ```
 
-Test split is by filename: `*.browser.test.ts` runs in the `browser` project (serial, 120 s timeouts); everything else under `packages/*/test` and `apps/*/test` is `unit`.
+Test split is by filename: `*.browser.test.ts` runs in the `browser` project (serial, 120 s timeouts); `*.timing.test.ts` in the `timing` project; everything else under `packages/*/test` and `apps/*/test` is `unit`. `npm test` runs unit and browser at the same time, then `npm run test:timing` alone, so a wall-clock bound belongs in a `*.timing.test.ts` file (never raise a bound to survive the parallel load). `packages/qa/test/test-projects.test.ts` guards the split and the CI step.
 
-`npm run deploy` is a guarded Cloudflare deploy (Worker `app`, account pinned in `wrangler.jsonc`, refuses other accounts). CI deploys `main` after approval and then runs `npm run smoke:live`. Do not deploy without the owner's OK. See `docs/architecture/DEPLOYMENT.md`.
+The browser tests' automation hook `globalThis.__archflowWorkspace` exists only in the test build (`node apps/web/build.mjs --test-hooks --out <dir>`, never into `apps/web/dist`); the production build refuses a bundle containing it.
+
+`npm run deploy` is a guarded Cloudflare deploy (Worker `app`, account pinned in `wrangler.jsonc`, refuses other accounts). CI deploys `main` after approval and then runs `npm run smoke:live`. Do not deploy without the owner's OK. See `docs/architecture/DEPLOYMENT.md`. A real (non-dry-run) deploy also exits with code 3 while any asset in `licenses/ASSETS.json` has a `redistribution.status` other than `"approved"` (AWS icons, see `docs/audits/AWS_LICENSING_DECISION.md`); CI treats 3 as "skipped". Never bypass this gate.
 
 ## Architecture
 
@@ -65,6 +68,8 @@ export.ts ─► same engine + painter on OffscreenCanvas ─► WebCodecs ─�
 - **diagram-importers**: diagram formats plus `src/infra/` (detect ─► parse ─► `ArchitectureSpec` ─► `buildArchitecture` in `graph.ts`: ids, dangling refs, limits, dagre layout, secret redaction). Nodes/edges may carry `provenance`. See `docs/architecture/IMPORTERS.md`, `docs/audits/PHASE4_IMPORTER_SUPPORT_MATRIX.md`.
 - **architecture-intelligence**: pure, deterministic reasoning over canonical documents (no DOM, no network): `understandArchitecture`, `validateArchitecture` (extensible rule registry in `rules/`, findings with stable ids), `compareArchitectures`, and `assistant/` (request/reply contracts, context builder, sanitizers, change preview, ADRs). Shared by the browser (Analyze and Assistant tabs: `apps/web/src/analyze-*.ts`, `assistant-*.ts`) and the server. Assistant diagram edits reach the editor only as a canonical document through the normal pipeline. See `docs/audits/PHASE4_ARCHITECTURE.md`, `PHASE5_ARCHITECTURE.md`.
 - **llm-instructions**: server-only handlers for all three endpoints (`handleInstructionsRequest`, `handleExplainRequest`, `handleAssistantRequest`). Versioned prompt library (`prompts/`: core rules, keyword-selected domain guidance, golden examples, `versions/prompt-manifest.json`), Zod-validated reply schema `archflow.instructions/2`, provider failover, and the evaluation cases (`evaluation/cases`, scored by `test/evaluate.ts`). See `docs/architecture/PROMPTS.md`.
+- **aws-architecture**: pure AWS layer over canonical documents (no DOM/network/clock/randomness): group hierarchy (Cloud > Account > Region > VPC > AZ > subnet), checks, layout, icon catalog (`./catalog` export, generated icon data), legend, story and simulation helpers. Used by the importers (AWS bundle split into its own chunk) and the web app's AWS editor (`apps/web/src/aws-*.ts`). See `docs/architecture/AWS_MODEL.md`, `AWS_RENDERING.md`, `AWS_EDITOR.md`, `AWS_LEGEND.md`.
+- **workspace** (Phase 6): browser-local persistence in IndexedDB with an in-memory fallback (`degraded`), behind a `StorageProvider` whose provider owns revisions and whose `batch` is atomic. Projects, documents, versions (dedupe, 60 s coalescing, cap 50, restore + undo), compare, export/import bundles, artifacts, autosave, recovery snapshots, templates. Every stored canonical document passes `validateCanonical`; archived projects are read only; lookups by id take an owner scope. The web side is `apps/web/src/workspace-*.ts`, loaded by dynamic `import()` and reaching the editor only through `WorkspaceHost` in `main.ts`. There is no server store. Contract: `docs/architecture/PHASE6_CONTRACTS.md` (sections 10-12 are binding); UI: `WORKSPACE_UI.md`.
 - **qa**: golden-frame infrastructure driven by headless Chrome (puppeteer-core).
 - **importer-eval**: importer fidelity corpus, scorer, comparison against native oracle and CogniFlow.
 - `docs/audits/` holds per-phase architecture, test and final reports (written by the `archflow-phase-implementation` skill). Where a document and the code disagree, the code is right.
