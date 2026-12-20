@@ -334,7 +334,7 @@ export function stripMarkup(text: string): string {
     .replace(/\b(?:javascript|vbscript|data)\s*:/gi, " ")
     .replace(/\b(?:https?|ftp|file):\/\/\S*/gi, " ")
     .replace(/\bwww\.\S+/gi, " ")
-    .replace(/\bfunction\s*\*?\s*\w*\s*\(/gi, " ")
+    .replace(/\bfunction\s*(?:\*\s*)?(?:\w+\s*)?\(/gi, " ")
     .replace(/=>/g, " ")
     .replace(/\p{Cc}+/gu, " ")
     .replace(/\s+/g, " ")
